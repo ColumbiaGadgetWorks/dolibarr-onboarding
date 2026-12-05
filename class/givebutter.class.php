@@ -207,6 +207,12 @@ class OnboardingGivebutter
 			$training = new OnboardingTraining($this->db, $this->svc);
 			return $training->process($t);
 		}
+		// Member tab top-ups too.
+		dol_include_once('/onboarding/class/tab.class.php');
+		if (OnboardingTab::isTabCampaign($campaign)) {
+			$tab = new OnboardingTab($this->db, $this->svc);
+			return $tab->topup($t);
+		}
 		$want = getDolGlobalString('ONBOARDING_GB_CAMPAIGN_CODE');
 		if ($want !== '' && strcasecmp($campaign, $want) != 0) {
 			return 'ignored: campaign '.$campaign;

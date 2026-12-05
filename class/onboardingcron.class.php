@@ -34,6 +34,8 @@ class OnboardingCron
 	{
 		$svc = new OnboardingService($this->db);
 		$this->output = $svc->givebutter()->reconcile();
+		dol_include_once('/onboarding/class/tab.class.php');
+		$this->output .= '; '.(new OnboardingTab($this->db, $svc))->retryUnmatched();
 		if (strpos($this->output, 'failed') !== false) {
 			$svc->alert('givebutter-sync', 'The hourly Givebutter sync is failing', 'The hourly sync with Givebutter said: '.$this->output."\n\nPayments still reach Dolibarr by webhook, but a missed one is not caught until this works. Check the Givebutter API key on the module setup page.");
 		} elseif (getDolGlobalString('ONBOARDING_GB_API_KEY') !== '') {
@@ -77,7 +79,9 @@ class OnboardingCron
 		$purchase = new OnboardingPurchase($this->db, $svc);
 		dol_include_once('/onboarding/class/mailgate.class.php');
 		$gate = new OnboardingMailGate($this->db);
-		$this->output = $svc->dues()->dunning().'; '.$svc->signup()->cleanup().'; '.$svc->copyAllToMembers().'; '.$training->expireRegistrations().'; '.$purchase->purge().'; '.$svc->fetchDocs().'; '.$gate->daily();
+		dol_include_once('/onboarding/class/tab.class.php');
+		$tab = new OnboardingTab($this->db, $svc);
+		$this->output = $svc->dues()->dunning().'; '.$svc->signup()->cleanup().'; '.$svc->copyAllToMembers().'; '.$training->expireRegistrations().'; '.$purchase->purge().'; '.$svc->fetchDocs().'; '.$gate->daily().'; '.$tab->daily();
 		dol_include_once('/onboarding/class/filing.class.php');
 		try {
 			$this->output .= '; '.(new OnboardingFiling($this->db, $svc))->run();

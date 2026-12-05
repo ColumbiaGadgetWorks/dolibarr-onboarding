@@ -27,7 +27,7 @@ class modOnboarding extends DolibarrModules
 		$this->descriptionlong = $this->description;
 		$this->editor_name = 'Columbia Gadget Works';
 		$this->editor_url = 'https://columbiagadgetworks.org';
-		$this->version = '0.23.0';
+		$this->version = '0.24.0';
 		$this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
 		$this->picto = 'members';
 		// mail: email approval may hold any email Dolibarr sends (class/actions_onboarding.class.php).
@@ -61,6 +61,8 @@ class modOnboarding extends DolibarrModules
 			array('ONBOARDING_TRAINING_TZ', 'chaine', 'America/Chicago', 'Time zone of the shop', 0, 'current', 0),
 			array('ONBOARDING_PURCHASE_LEAD_LIMIT', 'chaine', '100', 'Purchase requests over this many dollars need the president as well as the treasurer', 0, 'current', 0),
 			array('ONBOARDING_PURCHASE_RECEIPT_DAYS', 'chaine', '60', 'Days after buying that a reimbursement receipt is still accepted', 0, 'current', 0),
+			array('ONBOARDING_TAB_WELCOME', 'chaine', '5', 'Credit every active member starts with on the member tab', 0, 'current', 0),
+			array('ONBOARDING_TAB_TAG', 'chaine', 'Member tab', 'Product tag that puts a product on the member tab', 0, 'current', 0),
 		);
 
 		$this->tabs = array(
@@ -196,6 +198,16 @@ class modOnboarding extends DolibarrModules
 		$this->rights[$r][4] = 'freeclass';
 		$this->rights[$r][5] = 'write';
 		$r++;
+		$this->rights[$r][0] = $this->numero.'13';
+		$this->rights[$r][1] = 'See member tab balances and purchases';
+		$this->rights[$r][4] = 'tab';
+		$this->rights[$r][5] = 'read';
+		$r++;
+		$this->rights[$r][0] = $this->numero.'14';
+		$this->rights[$r][1] = 'Adjust member tabs and assign Givebutter top-ups';
+		$this->rights[$r][4] = 'tab';
+		$this->rights[$r][5] = 'write';
+		$r++;
 
 		$this->menu = array();
 		$r = 0;
@@ -297,6 +309,20 @@ class modOnboarding extends DolibarrModules
 			'position' => 1000 + $r,
 			'enabled' => 'isModEnabled("onboarding")',
 			'perms' => '$user->hasRight("onboarding", "training", "read")',
+			'target' => '',
+			'user' => 0,
+		);
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=members,fk_leftmenu=onboarding',
+			'type' => 'left',
+			'titre' => 'Member tabs',
+			'mainmenu' => 'members',
+			'leftmenu' => 'onboarding_tabs',
+			'url' => '/onboarding/tabs.php',
+			'langs' => 'onboarding@onboarding',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("onboarding")',
+			'perms' => '$user->hasRight("onboarding", "tab", "read")',
 			'target' => '',
 			'user' => 0,
 		);
@@ -564,6 +590,11 @@ class modOnboarding extends DolibarrModules
 		OnboardingBooking::installFields($this->db);
 		$booking = new OnboardingBooking($this->db);
 		$booking->installSample();
+		// Member tab: the product tag, and the starting credit for every active member.
+		dol_include_once('/onboarding/class/tab.class.php');
+		$tab = new OnboardingTab($this->db);
+		$tab->installTag();
+		$tab->grantWelcomeAll();
 
 		return $this->_init(array(), $options);
 	}

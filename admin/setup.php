@@ -117,6 +117,15 @@ $sections = array(
 		'ONBOARDING_PURCHASE_LEAD_LIMIT' => array('President approval over', 'text', 'Requests over this many dollars (or over the zone\'s budget) need the president as well as the treasurer.'),
 		'ONBOARDING_PURCHASE_RECEIPT_DAYS' => array('Receipt within (days)', 'text', 'A reimbursement must be filed within this many days of buying. Keeps reimbursements tax free for the member under the IRS accountable plan rules.'),
 	),
+	'Member tab' => array(
+		'ONBOARDING_TAB_URL' => array('Tab address', 'text', 'Where the website serves the tab pages, for example https://tab.comogadget.casa . Members, Onboarding, Member tabs lists the link for each tag from it. Default https://tab.comogadget.casa .'),
+		'ONBOARDING_TAB_CAMPAIGN_CODE' => array('Top-up campaign code', 'text', 'The Givebutter campaign members add money to their tab on, for example the code at the end of its link. A payment there goes on the tab of the member with the payer\'s email; one that matches nobody waits under Members, Onboarding, Member tabs. Give it its own campaign, not the dues one. Empty: top-ups are not recorded.'),
+		'ONBOARDING_TAB_TOPUP_URL' => array('Top-up page', 'text', 'The link the tab\'s "Add funds" page sends members to, for example https://givebutter.com/xxxxxx . They must pay with the email on their member card.'),
+		'ONBOARDING_TAB_WELCOME' => array('Starting credit', 'text', 'Every active member gets this much once, new members as soon as they are active. Default 5; 0 turns it off for members who have not had it yet.'),
+		'ONBOARDING_TAB_OVERDRAFT' => array('Balance may go below zero by', 'text', 'Default 0: a purchase needs the money on the tab.'),
+		'ONBOARDING_TAB_TAG' => array('Product tag', 'text', 'Products with this tag (Products, the product, Tags) that are on sale can be bought with the tab. The tag\'s link is the tab address, /p/, and the product ref in lower case: ref SODA is /p/soda. Default Member tab. If you rename it here, rename the tag too.'),
+		'ONBOARDING_TAB_WAREHOUSE' => array('Take stock out of warehouse', 'text', 'The ref (or id) of a warehouse. Each purchase takes the product out of stock there, an undo puts it back, and Dolibarr\'s stock alerts tell you what to reorder. Needs the Stocks module. Empty: stock is not tracked.'),
+	),
 	'Yearly filings' => array(
 		'ONBOARDING_FILING_AUTOSTART' => array('Open each year by itself (1 or 0)', 'text', 'Default 1: the daily job opens the year and emails whoever holds the treasurer tag (else the president). 0: only the Start button on CGW, Yearly filings opens it. The fiscal year comes from Setup, Company (fiscal year start month).'),
 		'ONBOARDING_FILING_START_DAYS' => array('Open it this many days after the year ends', 'text', 'Default 15, so the last month\'s statements are out.'),

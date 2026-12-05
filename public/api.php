@@ -15,7 +15,7 @@
  * trainingstart, budget, purchase, purchasefile, purchasefinish,
  * catalog, slots, trainee, traineenew, signlink, book, bookingstatus, lookup,
  * closeddays, notifyback, websitereport, classinfo, classjoin, freeclasses, freeclasssignup,
- * voteresend
+ * voteresend, tabcode, tabverify, tabstate, tabbuy, tabundo, tabforget
  * (Givebutter itself calls public/givebutter.php, not this file.)
  */
 
@@ -239,6 +239,31 @@ if (in_array($action, array('budget', 'purchase', 'purchasefile', 'purchasefinis
 		onboarding_reply(array('ok' => false, 'error' => 'type', 'http' => 400));
 	}
 	onboarding_reply($purchase->addFile($pid, $ptoken, $pbytes));
+}
+
+if (in_array($action, array('tabcode', 'tabverify', 'tabstate', 'tabbuy', 'tabundo', 'tabforget'), true)) {
+	// The member tab (class/tab.class.php), behind the website's tab pages. Turnstile
+	// and the per-IP limits are the Worker's. tabcode answers the same for any email;
+	// the rest act on the browser named by the token from its cookie.
+	dol_include_once('/onboarding/class/tab.class.php');
+	$tab = new OnboardingTab($db, $svc);
+	$token = isset($in['token']) ? (string) $in['token'] : '';
+	if ($action == 'tabcode') {
+		onboarding_reply($tab->requestCode(isset($in['email']) ? (string) $in['email'] : '', isset($in['ip']) ? (string) $in['ip'] : ''));
+	}
+	if ($action == 'tabverify') {
+		onboarding_reply($tab->verifyCode(isset($in['ticket']) ? (string) $in['ticket'] : '', isset($in['code']) ? (string) $in['code'] : '', isset($in['label']) ? (string) $in['label'] : ''));
+	}
+	if ($action == 'tabstate') {
+		onboarding_reply($tab->state($token, isset($in['product']) ? (string) $in['product'] : ''));
+	}
+	if ($action == 'tabbuy') {
+		onboarding_reply($tab->buy($token, isset($in['product']) ? (string) $in['product'] : '', isset($in['nonce']) ? (string) $in['nonce'] : '', isset($in['qty']) ? (int) $in['qty'] : 1));
+	}
+	if ($action == 'tabundo') {
+		onboarding_reply($tab->undo($token, isset($in['id']) ? (int) $in['id'] : 0));
+	}
+	onboarding_reply($tab->forget($token, isset($in['device']) ? (int) $in['device'] : 0));
 }
 
 if ($action == 'givebutter') {
