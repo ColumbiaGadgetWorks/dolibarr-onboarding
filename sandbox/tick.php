@@ -356,14 +356,16 @@ if ($job == 'daily') {
 	$tab = new OnboardingTab($db, $svc);
 	$what = isset($argv[2]) ? $argv[2] : '';
 	if ($what == 'setup') {
-		// setup WAREHOUSE CAMPAIGN: Products and Stocks on, a warehouse, the settings, the tag
-		foreach (array('modProduct', 'modStock') as $module) {
+		// setup WAREHOUSE CAMPAIGN: Products, Tags and Stocks on, a warehouse, the settings, the tag
+		foreach (array('modProduct', 'modCategorie', 'modStock') as $module) {
 			$r = activateModule($module);
 			if (!empty($r['errors'])) {
 				fwrite(STDERR, $module.': '.implode('; ', $r['errors'])."\n");
 				exit(1);
 			}
 		}
+		// Older Dolibarr versions don't add a module to $conf when it is turned on.
+		$conf->setValues($db);
 		require_once DOL_DOCUMENT_ROOT.'/product/stock/class/entrepot.class.php';
 		$res = $db->query("SELECT rowid FROM ".$db->prefix()."entrepot WHERE ref = '".$db->escape($argv[3])."'");
 		if (!$res || !$db->fetch_object($res)) {
