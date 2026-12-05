@@ -20,6 +20,7 @@
  *   php tick.php plaid connect PUBLIC_TOKEN NAME | items | map PLAIDACCOUNT BANK | sync | token [ITEM] | disconnect ITEM | stored
  *   php tick.php reconcile upload ACCOUNT NAME < FILE | paypal | daily | open ACCOUNT | missing ACCOUNT | lines ACCOUNT | files ACCOUNT | compare FILE | aside ACCOUNT | why ROW | transfer FROM TO DAY AMOUNT | link LINE MEMBER | twin LINE | undo FILE | rules ACCOUNT | unrule ROW | decide ID add|ignore|match [LINE] | force LINE
  *   php tick.php filing run DAY | link FY EMAIL | show FY | line ACCOUNT DAY AMOUNT LABEL | reconcile ACCOUNT Y-M | reset
+ *   php tick.php tab setup WAREHOUSE CAMPAIGN | product REF LABEL PRICE TAGGED | restock PRODUCT QTY | stock PRODUCT | age ROW SECONDS | balance MEMBER | welcome | unmatched | assign ROW MEMBER | adjust MEMBER AMOUNT NOTE | status MEMBER 0|1 | daily
  *   php tick.php purchase const NAME VALUE | roletags | tag EMAIL ROLE | untag EMAIL ROLE | member EMAIL CODE FIRST LAST | budget ZONE AMOUNT | bank LABEL | pay ID ACCOUNT | link ID EMAIL ACTION | show ID
  */
 
@@ -346,6 +347,97 @@ if ($job == 'daily') {
 			$out[] = $o;
 		}
 		echo json_encode($out)."\n";
+	}
+} elseif ($job == 'tab') {
+	// Fixtures and actions for the member tab test (e2e-tab.mjs).
+	dol_include_once('/onboarding/class/tab.class.php');
+	require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
+	require_once DOL_DOCUMENT_ROOT.'/categories/class/categorie.class.php';
+	$tab = new OnboardingTab($db, $svc);
+	$what = isset($argv[2]) ? $argv[2] : '';
+	if ($what == 'setup') {
+		// setup WAREHOUSE CAMPAIGN: Products, Tags and Stocks on, a warehouse, the settings, the tag
+		foreach (array('modProduct', 'modCategorie', 'modStock') as $module) {
+			$r = activateModule($module);
+			if (!empty($r['errors'])) {
+				fwrite(STDERR, $module.': '.implode('; ', $r['errors'])."\n");
+				exit(1);
+			}
+		}
+		// Older Dolibarr versions don't add a module to $conf when it is turned on.
+		$conf->setValues($db);
+		require_once DOL_DOCUMENT_ROOT.'/product/stock/class/entrepot.class.php';
+		$res = $db->query("SELECT rowid FROM ".$db->prefix()."entrepot WHERE ref = '".$db->escape($argv[3])."'");
+		if (!$res || !$db->fetch_object($res)) {
+			$e = new Entrepot($db);
+			$e->ref = $argv[3];
+			$e->label = $argv[3];
+			$e->statut = 1;
+			if ($e->create($user) <= 0) {
+				fwrite(STDERR, 'warehouse: '.$e->error."\n");
+				exit(1);
+			}
+		}
+		foreach (array('ONBOARDING_TAB_WAREHOUSE' => $argv[3], 'ONBOARDING_TAB_CAMPAIGN_CODE' => $argv[4], 'ONBOARDING_TAB_TOPUP_URL' => 'http://givebutter:8090/checkout?campaign='.$argv[4], 'ONBOARDING_TAB_WELCOME' => '5', 'ONBOARDING_TAB_OVERDRAFT' => '0') as $k => $v) {
+			dolibarr_set_const($db, $k, $v, 'chaine', 0, '', $conf->entity);
+		}
+		echo $tab->installTag()."\n";
+	} elseif ($what == 'product') {
+		// product REF LABEL PRICE TAGGED(1|0): a product on sale, with or without the tab's tag
+		require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+		$pr = new Product($db);
+		$pr->ref = $argv[3];
+		$pr->label = $argv[4];
+		$pr->type = 0;
+		$pr->status = 1;
+		$pr->status_buy = 1;
+		$pr->tva_tx = 0;
+		$pr->price_base_type = 'TTC';
+		$pr->price = (float) $argv[5];
+		$pr->price_ttc = (float) $argv[5];
+		$id = $pr->create($user);
+		if ($id <= 0) {
+			fwrite(STDERR, 'product: '.$pr->error."\n");
+			exit(1);
+		}
+		if (!empty($argv[6])) {
+			$cat = new Categorie($db);
+			$cat->fetch(0, OnboardingTab::tagLabel(), Categorie::TYPE_PRODUCT);
+			$pr->fetch($id);
+			$cat->add_type($pr, Categorie::TYPE_PRODUCT);
+		}
+		echo $id."\n";
+	} elseif ($what == 'restock') {
+		// restock PRODUCT QTY: put stock into the tab's warehouse
+		require_once DOL_DOCUMENT_ROOT.'/product/stock/class/mouvementstock.class.php';
+		$m = new MouvementStock($db);
+		echo $m->reception($user, (int) $argv[3], $tab->warehouse(), (float) $argv[4], 0, 'Sandbox restock')."\n";
+	} elseif ($what == 'stock') {
+		// stock PRODUCT: what the tab's warehouse holds
+		$res = $db->query("SELECT reel FROM ".$db->prefix()."product_stock WHERE fk_product = ".((int) $argv[3])." AND fk_entrepot = ".$tab->warehouse());
+		$o = $res ? $db->fetch_object($res) : null;
+		echo ($o ? (float) $o->reel : 0)."\n";
+	} elseif ($what == 'age') {
+		// age ROW SECONDS: make an entry older
+		echo (int) $db->query("UPDATE ".$db->prefix()."onboarding_tab SET datec = '".$db->idate(dol_now() - (int) $argv[4])."' WHERE rowid = ".((int) $argv[3]))."\n";
+	} elseif ($what == 'balance') {
+		echo $tab->balance((int) $argv[3])."\n";
+	} elseif ($what == 'welcome') {
+		echo $tab->grantWelcomeAll()."\n";
+	} elseif ($what == 'unmatched') {
+		echo json_encode($tab->unmatched())."\n";
+	} elseif ($what == 'assign') {
+		echo ($tab->assign((int) $argv[3], (int) $argv[4]) ? 'assigned' : 'refused')."\n";
+	} elseif ($what == 'adjust') {
+		echo $tab->adjust((int) $argv[3], (float) $argv[4], $argv[5], $user)."\n";
+	} elseif ($what == 'status') {
+		// status MEMBER 0|1: a member who is no longer active, or is again
+		echo (int) $db->query("UPDATE ".$db->prefix()."adherent SET statut = ".((int) $argv[4])." WHERE rowid = ".((int) $argv[3]))."\n";
+	} elseif ($what == 'daily') {
+		echo $tab->daily()."\n";
+	} else {
+		fwrite(STDERR, "tab setup|product|restock|stock|age|balance|welcome|unmatched|assign|adjust|status|daily\n");
+		exit(1);
 	}
 } elseif ($job == 'purchase') {
 	// Fixtures and actions for the purchase request test.

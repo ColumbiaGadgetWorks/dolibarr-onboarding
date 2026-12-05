@@ -393,6 +393,43 @@ request in three calls so receipts travel one at a time: `purchase` (checks the 
 returns a draft), `purchasefile` for each receipt, `purchasefinish`. Turnstile and a per-IP
 limit are the website's. Unfinished drafts are removed after two days.
 
+## Member tab
+
+Prepaid credit for sodas, water and materials at the shop. A member taps an NFC tag with
+their phone (or scans the QR code next to it). The tag holds a link to the website's tab pages,
+for example `https://tab.comogadget.casa/p/soda`; the page shows the product, its price and
+the member's balance, and a **Buy** button. Nothing is installed on the phone.
+
+- **Setting a phone up.** The first tap asks for the email on the member card. An active
+  member is emailed a six-digit code (subject `Member tab code: 123456`, so it shows in the
+  notification). Typed in, it makes that browser known: it keeps a random token in a cookie for
+  a year and Dolibarr keeps only its SHA-256. A code works for 15 minutes and 5 tries, and a
+  member is sent at most 5 an hour. The answer is the same for an email that is on no member
+  card. `/balance` lists the phones set up, and each can be forgotten there.
+- **Money.** The module's own ledger, like the zone budgets: a balance is the sum of the
+  member's entries. Every active member starts with **$5** (setup page, Member tab, Starting
+  credit), new members as soon as they are active. Members add money on the Givebutter
+  **top-up campaign**: a payment there goes on the tab of the member with the payer's email,
+  and they are emailed the new balance. One that matches nobody waits under Members,
+  Onboarding, **Member tabs** (the membership team is emailed) for someone to assign it; the
+  hourly sync tries those again. Staff with "Adjust member tabs" record cash put in the box,
+  refunds and mistakes there.
+- **Buying.** A purchase needs the money on the tab (or the overdraft set up). The buy page
+  sends an id with the button, so a double tap or a reload buys once. **Undo** works from the
+  phone for two minutes. A member whose membership ended keeps their balance but cannot buy.
+- **What is for sale.** Every product tagged **Member tab** (Products, the product, Tags) that is
+  on sale. Its link is `/p/` and the product ref in lower case, so give products short refs
+  (SODA, WATER, PLY-3MM) and change prices on the product: the tags never change. With a
+  warehouse set, each purchase takes the product out of stock there and an undo puts it back,
+  so Dolibarr's stock alerts say what to reorder.
+- **Member tabs** (Members, Onboarding) lists the link to write on each tag, including the
+  kiosk's `/balance`, `/add` (sends to the top-up page) and `/setup`; the totals per month;
+  unmatched top-ups; every balance; and the latest entries.
+
+Permissions: "See member tab balances and purchases" and "Adjust member tabs and assign
+Givebutter top-ups". The website calls `tabcode`, `tabverify`, `tabstate`, `tabbuy`, `tabundo`
+and `tabforget`; Turnstile and per-IP limits are the website's.
+
 ## Waiver and agreement versions
 
 The wording people sign lives in GitHub, in the website repository

@@ -49,6 +49,8 @@ jobs:
       - run: node e2e.mjs
       - name: Purchase requests
         run: node e2e-purchase.mjs
+      - name: Member tab
+        run: node e2e-tab.mjs
       - name: Training bookings
         run: node e2e-training.mjs
       - name: On-the-spot trainings
