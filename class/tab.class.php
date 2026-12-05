@@ -382,7 +382,7 @@ class OnboardingTab
 			$this->svc->mail(
 				(string) $m->email,
 				'Member tab code: '.$code,
-				"Hi ".$m->firstname.",\n\nYour code to set up the member tab on your phone is:\n\n    ".$code."\n\nType it on the page that asked for it. It works for ".self::CODE_MINUTES." minutes.\n\nIf you did not ask for this, ignore this email: nobody can use your tab without the code.\n\n".$org
+				"Hi ".$m->firstname.",\n\nYour code to set up the member tab on your phone is:\n\n".$code."\n\nType it on the page that asked for it. It works for ".self::CODE_MINUTES." minutes.\n\nIf you did not ask for this, ignore this email: nobody can use your tab without the code.\n\n".$org
 			);
 		}
 		return $out;
