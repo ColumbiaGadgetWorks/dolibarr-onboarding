@@ -397,7 +397,7 @@ limit are the website's. Unfinished drafts are removed after two days.
 
 Prepaid credit for sodas, water and materials at the shop. A member taps an NFC tag with
 their phone (or scans the QR code next to it). The tag holds a link to the website's tab pages,
-for example `https://tab.comogadget.casa/p/soda`; the page shows the product, its price and
+for example `https://tab.columbiagadgetworks.org/p/soda`; the page shows the product, its price and
 the member's balance, and a **Buy** button. Nothing is installed on the phone.
 
 - **Setting a phone up.** The first tap asks for the email on the member card. An active

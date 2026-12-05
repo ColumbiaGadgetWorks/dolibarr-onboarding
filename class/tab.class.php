@@ -10,7 +10,7 @@ dol_include_once('/onboarding/class/sql.class.php');
  * The member tab: prepaid credit for sodas, water and materials at the shop.
  *
  * A member taps an NFC tag (or scans its QR code) with their phone. The tag holds
- * a link such as https://tab.comogadget.casa/p/soda, served by the website
+ * a link such as https://tab.columbiagadgetworks.org/p/soda, served by the website
  * Worker, which asks this class through public/api.php. Nothing is installed on
  * the phone: the browser keeps a long random token in a cookie, and only its
  * SHA-256 is kept here, in onboarding_tab_device.
