@@ -144,10 +144,7 @@ try {
   pu('const', 'ONBOARDING_GITHUB_API', 'http://givebutter:8090/github');
   pu('const', 'ONBOARDING_SECURITY_ISSUES_REPO', 'ColumbiaGadgetWorks/dolibarr-onboarding');
   const title = `Monthly security check ${stamp}`;
-  const filed = { number: 900, title, state: 'open', labels: [{ name: 'security' }], html_url: 'https://github.com/ColumbiaGadgetWorks/dolibarr-onboarding/issues/900', created_at: new Date(Date.now() - 86400e3).toISOString(), body: 'The monthly security check.
-
-## Found: 7 (high and critical with a fix available)
-' };
+  const filed = { number: 900, title, state: 'open', labels: [{ name: 'security' }], html_url: 'https://github.com/ColumbiaGadgetWorks/dolibarr-onboarding/issues/900', created_at: new Date(Date.now() - 86400e3).toISOString(), body: 'The monthly security check.\n\n## Found: 7 (high and critical with a fix available)\n' };
   const pr = { number: 901, title: 'Not a security check', state: 'open', labels: [{ name: 'security' }], pull_request: {}, created_at: filed.created_at };
   await ghControl({ issues: [filed, pr], issuesDown: false });
   assert.equal(sec('issues', '0'), 'security checks: 1 open, 1 sent, 0 reminded', 'a pull request is not a security check');
