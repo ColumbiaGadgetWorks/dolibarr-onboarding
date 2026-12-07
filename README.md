@@ -734,6 +734,17 @@ redirect URIs in the Plaid dashboard. Ask Plaid only for the Transactions produc
 In the sandbox environment the test bank logs in with `user_good` / `pass_good`. Feed a test
 Dolibarr account from it, never a real one, and disconnect when done.
 
+**Moving to production.** Disconnect every sandbox login first (its access does not work in
+production, and each hourly read would fail until it is gone). Then put the production secret
+on the setup page, set the environment to `production`, and connect each real bank. Banks that
+log in on their own site (US Bank) also need CGW's company profile and the OAuth registration
+finished in the Plaid dashboard, which can take Plaid a few days per bank. Plaid covers banks
+and cards, not Venmo or PayPal: PayPal has its own sync (above), Venmo its statement CSV.
+
+Every Plaid call is logged with Plaid's `request_id`, and every Link session with its
+`link_session_id` (Dolibarr's log, and the message when Plaid's window fails): give these to
+Plaid's support when asking about a connection.
+
 ## Security and records
 
 What the information security and records policy (`governance/policies/information-security.md`

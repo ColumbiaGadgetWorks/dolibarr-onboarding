@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dolibarr: ['latest', '19.0.4']
+        dolibarr: ['latest', '24', '19.0.4']
     defaults:
       run:
         working-directory: sandbox

@@ -41,11 +41,13 @@ if ($canwrite && in_array($action, array('linktoken', 'exchange', 'reconnected')
 		$t = $plaid->linkToken($user, (int) GETPOST('item', 'int'));
 		print json_encode($t !== '' ? array('link_token' => $t) : array('error' => $plaid->error));
 	} elseif ($action == 'exchange') {
+		dol_syslog('Onboarding: Plaid Link connected '.GETPOST('institution', 'alphanohtml').', link_session_id '.GETPOST('link_session_id', 'aZ09'));
 		$msg = $plaid->connect(GETPOST('public_token', 'alphanohtml'), GETPOST('institution', 'alphanohtml'));
 		setEventMessages($msg, null, strpos($msg, 'Error') === 0 ? 'errors' : 'mesgs');
 		print json_encode(array('ok' => strpos($msg, 'Error') !== 0));
 	} else {
 		$id = (int) GETPOST('item', 'int');
+		dol_syslog('Onboarding: Plaid Link reconnected item '.$id.', link_session_id '.GETPOST('link_session_id', 'aZ09'));
 		$db->query("UPDATE ".$db->prefix()."onboarding_plaid_item SET status = 'ok', last_error = NULL WHERE rowid = ".$id);
 		$plaid->refreshAccounts($id);
 		setEventMessages('Reconnected. '.$plaid->sync(), null);
@@ -158,10 +160,17 @@ function onbOpen(linkToken, item, received) {
 		token: linkToken,
 		onSuccess: function (publicToken, meta) {
 			try { localStorage.removeItem('onbPlaidLink'); } catch (e) {}
-			var p = item ? onbPost('reconnected', { item: item }) : onbPost('exchange', { public_token: publicToken, institution: (meta && meta.institution && meta.institution.name) || 'Bank' });
+			var sid = (meta && meta.link_session_id) || '';
+			var p = item ? onbPost('reconnected', { item: item, link_session_id: sid }) : onbPost('exchange', { public_token: publicToken, institution: (meta && meta.institution && meta.institution.name) || 'Bank', link_session_id: sid });
 			p.then(function () { window.location = <?php print json_encode($self); ?>; });
 		},
-		onExit: function (err) { if (err) { alert('Plaid: ' + (err.display_message || err.error_message || err.error_code)); } }
+		// The ids at the end are what Plaid's support asks for.
+		onExit: function (err, meta) {
+			if (err) {
+				var ids = [meta && meta.link_session_id ? 'link_session_id ' + meta.link_session_id : '', meta && meta.request_id ? 'request_id ' + meta.request_id : ''].filter(Boolean).join(', ');
+				alert('Plaid: ' + (err.display_message || err.error_message || err.error_code) + (ids ? ' (' + ids + ')' : ''));
+			}
+		}
 	};
 	if (received) { config.receivedRedirectUri = received; }
 	Plaid.create(config).open();

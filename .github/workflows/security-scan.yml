@@ -82,4 +82,6 @@ jobs:
             echo "[The workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
           } > body.md
           gh label create security --color B60205 --description 'Security checks and findings' 2>/dev/null || true
-          gh issue create --title "Monthly security check $month" --label security --body-file body.md
+          # Assigned to the security owner's GitHub login (repository variable SECURITY_OWNER_GITHUB), so they are notified.
+          owner="${{ vars.SECURITY_OWNER_GITHUB || 'adman234' }}"
+          gh issue create --title "Monthly security check $month" --label security --assignee "$owner" --body-file body.md || gh issue create --title "Monthly security check $month" --label security --body-file body.md
