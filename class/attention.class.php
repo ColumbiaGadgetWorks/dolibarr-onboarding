@@ -35,6 +35,7 @@ class OnboardingAttention
 		'PLAID_SYNC' => 'A bank feed (Plaid) is failing or wants the login again',
 		'CRON_SECURITY' => 'Removing logins and old bank data is failing',
 		'DEPROVISION_LAST_ADMIN' => 'The last administrator should be disabled',
+		'SECURITY_ISSUES' => 'The monthly security checks cannot be read from GitHub',
 	);
 
 	/**
@@ -138,6 +139,10 @@ class OnboardingAttention
 			}
 			$open = (new OnboardingSecurity($this->db))->openReview();
 			$add('review', 'Yearly access review', 'The security owner has been emailed the year\'s access review; it is not recorded as done yet.', $open !== null ? 1 : 0, $base.'security.php');
+			$sec = new OnboardingSecurity($this->db);
+			$repo = OnboardingSecurity::issuesRepo();
+			$late = $sec->lateIssues();
+			$add('secissues', 'Security checks open', 'The monthly security scan found something; the security owner is emailed every week until its GitHub issue is closed.'.($late ? ' '.$late.' past the '.OnboardingSecurity::PATCH_DAYS.' days the policy allows.' : ''), $repo !== '' ? count($sec->openIssues()) : 0, 'https://github.com/'.$repo.'/issues?q=is%3Aopen+label%3Asecurity', $late > 0);
 			$add('security', 'Logins to be disabled', 'People whose membership or officer role ended: their Dolibarr login goes a few days after a warning unless it is put right.', $going, $base.'security.php');
 		}
 

@@ -51,6 +51,18 @@ class OnboardingSecurity
 	/** Days between reminders while the year's review is open. */
 	const REVIEW_EVERY = 7;
 
+	/** The monthly security checks still open on GitHub: {number: {title, url, opened, found, sent, last}}. */
+	const ISSUES = 'ONBOARDING_SECURITY_ISSUES';
+
+	/** Since when GitHub could not be read (a unix time), while it cannot. */
+	const ISSUES_FAILING = 'ONBOARDING_SECURITY_ISSUES_FAILING';
+
+	/** The repository the monthly security scan files its issues in. */
+	const ISSUES_REPO = 'ColumbiaGadgetWorks/dolibarr-onboarding';
+
+	/** Days a critical or high finding may wait (the policy, section 4). */
+	const PATCH_DAYS = 14;
+
 	const CHECKLIST = "Google Workspace (the organization's email and Drive)\nVoidAuth (sign-in)\nCloudflare\nGitHub (the ColumbiaGadgetWorks organization)\nCentral Bank and US Bank online banking\nPayPal, Givebutter and Venmo\nPlaid dashboard\nDiscord (admin and officer roles)\nThe password manager: change every shared password they knew";
 
 	/**
@@ -558,6 +570,136 @@ class OnboardingSecurity
 			."When all of that is done, press the button behind your link (one per person, no login needed):\n\n";
 		foreach ($this->owners() as $e) {
 			$this->svc->mail($e, ($reminder ? 'Reminder: ' : '').'Yearly access review '.$year, $body.$this->reviewLink($year, $e)."\n\nYou will be reminded every ".self::REVIEW_EVERY." days until it is done.");
+		}
+	}
+	// ---------------------------------------------------------------- the monthly security checks
+
+	/**
+	 * @return string The repository whose open security issues are read, '' when off
+	 */
+	public static function issuesRepo()
+	{
+		$r = trim(getDolGlobalString('ONBOARDING_SECURITY_ISSUES_REPO'));
+		if ($r === '') {
+			return self::ISSUES_REPO;
+		}
+		return strtolower($r) === 'off' || !preg_match('#^[\w.-]+/[\w.-]+$#', $r) ? '' : $r;
+	}
+
+	/**
+	 * @return array<string,array<string,mixed>> The security checks open when GitHub was last read
+	 */
+	public function openIssues()
+	{
+		$v = json_decode(getDolGlobalString(self::ISSUES), true);
+		return is_array($v) ? $v : array();
+	}
+
+	/**
+	 * @return int How many of the open security checks are past the policy's days
+	 */
+	public function lateIssues()
+	{
+		$t = OnboardingService::now();
+		$n = 0;
+		foreach ($this->openIssues() as $o) {
+			$n += $t - (int) $o['opened'] > self::PATCH_DAYS * 86400 ? 1 : 0;
+		}
+		return $n;
+	}
+
+	/**
+	 * The daily step: read the open issues labelled security (the monthly scan
+	 * files one each month), email the security owner when one appears, and
+	 * remind every week until it is closed, saying so once it is past the
+	 * policy's days. When GitHub cannot be read nothing changes; after three days
+	 * of that the alerts address is told.
+	 *
+	 * @return string Summary
+	 */
+	public function issues()
+	{
+		global $conf;
+		$repo = self::issuesRepo();
+		if ($repo === '') {
+			return 'security checks: off';
+		}
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/geturl.lib.php';
+		$t = OnboardingService::now();
+		$base = rtrim(getDolGlobalString('ONBOARDING_GITHUB_API', 'https://api.github.com'), '/');
+		$headers = array('Accept: application/vnd.github+json', 'X-GitHub-Api-Version: 2022-11-28', 'User-Agent: CGW-Dolibarr-onboarding');
+		// The repository is public; the votes' token, when there is one, only lifts GitHub's limits.
+		$token = getDolGlobalString('ONBOARDING_VOTE_GITHUB_TOKEN');
+		if ($token !== '') {
+			$headers[] = 'Authorization: Bearer '.$token;
+		}
+		$r = getURLContent($base.'/repos/'.$repo.'/issues?state=open&labels=security&per_page=50', 'GET', '', 1, $headers, array('http', 'https'), 2);
+		$code = isset($r['http_code']) ? (int) $r['http_code'] : 0;
+		$list = json_decode((string) (isset($r['content']) ? $r['content'] : ''), true);
+		if ($code != 200 || !is_array($list)) {
+			$since = getDolGlobalInt(self::ISSUES_FAILING);
+			if ($since <= 0) {
+				$since = $t;
+				dolibarr_set_const($this->db, self::ISSUES_FAILING, $since, 'chaine', 0, 'Since when the security checks on GitHub cannot be read', $conf->entity);
+			}
+			if ($t - $since >= 3 * 86400) {
+				$this->svc->alert('security-issues', 'The monthly security checks cannot be read from GitHub', 'For '.(int) floor(($t - $since) / 86400).' days the daily job could not read the open security issues of '.$repo.' (HTTP '.($code ?: '?').'). Until it can, the security owner is not emailed about them: look at https://github.com/'.$repo.'/issues?q=is%3Aopen+label%3Asecurity by hand.');
+			}
+			return 'security checks: GitHub not read (HTTP '.($code ?: '?').')';
+		}
+		if (getDolGlobalInt(self::ISSUES_FAILING) > 0) {
+			dolibarr_del_const($this->db, self::ISSUES_FAILING, $conf->entity);
+			$this->svc->alertClear('security-issues', 'The monthly security checks are read from GitHub again.');
+		}
+		$seen = $this->openIssues();
+		$open = array();
+		$sent = $reminded = 0;
+		foreach ($list as $i) {
+			if (!is_array($i) || isset($i['pull_request']) || empty($i['number'])) {
+				continue;
+			}
+			$n = (string) ((int) $i['number']);
+			$o = isset($seen[$n]) ? $seen[$n] : array('sent' => 0, 'last' => 0);
+			$o['title'] = dol_trunc((string) (isset($i['title']) ? $i['title'] : 'Security check '.$n), 200, 'right', 'UTF-8', 1);
+			$o['url'] = isset($i['html_url']) ? (string) $i['html_url'] : 'https://github.com/'.$repo.'/issues/'.$n;
+			$o['opened'] = !empty($i['created_at']) && strtotime($i['created_at']) ? (int) strtotime($i['created_at']) : (!empty($o['opened']) ? (int) $o['opened'] : $t);
+			$o['found'] = preg_match('/^## Found: (\d+)/m', (string) (isset($i['body']) ? $i['body'] : ''), $m) ? (int) $m[1] : null;
+			if (empty($o['sent'])) {
+				$o['sent'] = $o['last'] = $t;
+				$this->sendIssue($o, false);
+				$sent++;
+			} elseif ($t - (int) $o['last'] >= self::REVIEW_EVERY * 86400) {
+				$o['last'] = $t;
+				$this->sendIssue($o, true);
+				$reminded++;
+			}
+			$open[$n] = $o;
+		}
+		// Issues closed since are left out, so they are never mentioned again.
+		dolibarr_set_const($this->db, self::ISSUES, json_encode($open, JSON_FORCE_OBJECT), 'chaine', 0, 'Monthly security checks open on GitHub: sent, reminded', $conf->entity);
+		return 'security checks: '.count($open).' open, '.$sent.' sent, '.$reminded.' reminded';
+	}
+
+	/**
+	 * @param array<string,mixed> $o An open security check
+	 * @param bool $reminder A weekly reminder rather than the first email
+	 * @return void
+	 */
+	private function sendIssue($o, $reminder)
+	{
+		$t = OnboardingService::now();
+		$days = (int) floor(($t - (int) $o['opened']) / 86400);
+		$late = $t - (int) $o['opened'] > self::PATCH_DAYS * 86400;
+		$subject = ($late ? 'Overdue: ' : ($reminder ? 'Reminder: ' : '')).'Security check open: '.$o['title'];
+		$body = ($reminder || $late ? 'This security check is still open, '.$days.' days after it was filed.' : 'The monthly security scan found something to deal with.')."\n\n"
+			.$o['title'].($o['found'] !== null ? ': '.$o['found'].' found (high and critical, with a fix available)' : '')."\n".$o['url']."\n\n"
+			.($late
+				? 'It is past the '.self::PATCH_DAYS.' days the information security and records policy (section 4) allows for critical and high findings. Deal with it now, or write in the issue why a finding does not apply.'
+				: 'Under the information security and records policy (section 4), critical and high findings are fixed within '.self::PATCH_DAYS.' days: by '.dol_print_date((int) $o['opened'] + self::PATCH_DAYS * 86400, 'day').'.')."\n\n"
+			."Work through the checklist in the issue: update the images on the server, press Update module in Dolibarr, and fix everything found or write in the issue why it does not apply. Then close the issue.\n\n"
+			.'You will be reminded every '.self::REVIEW_EVERY.' days until it is closed.';
+		foreach ($this->owners() as $e) {
+			$this->svc->mail($e, $subject, $body);
 		}
 	}
 }

@@ -773,10 +773,18 @@ in cgwmanagement) asks Dolibarr to do by itself:
 - **Monthly security check:** `.github/workflows/security-scan.yml` scans the images Skynet runs
   (`.github/scan-images.txt`) and this repository with Trivy on the 2nd of each month, and files
   an issue labelled `security` with the findings and the month's update checklist.
+- **Security checks emailed:** every day the daily job reads the open issues labelled `security`
+  in this repository (public, so no token is needed) and emails the security owner when one
+  appears, then every 7 days until it is closed. From day 14 the email is marked **Overdue**:
+  the policy fixes critical and high findings within 14 days. Needs attention shows **Security
+  checks open**, urgent once one is overdue. When GitHub cannot be read nothing changes, and
+  after three days the alerts address is told. The scan also assigns its issue to the security
+  owner's GitHub login (repository variable `SECURITY_OWNER_GITHUB`).
 
 Set on the setup page, Security: the security owner's email (empty: whoever holds the
 `security` tag, or with nobody tagged, the secretary), removing logins on or off, the other
-accounts to remove people from, and the years bank data is kept.
+accounts to remove people from, the years bank data is kept, and the repository whose security
+issues are read (`off` to stop).
 
 ## Yearly filings
 

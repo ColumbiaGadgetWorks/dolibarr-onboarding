@@ -542,6 +542,12 @@ if ($job == 'daily') {
 	} elseif ($what == 'yearly') {
 		OnboardingService::$now = dol_now() + ((int) (isset($argv[3]) ? $argv[3] : 0)) * 86400;
 		echo $sec->review(isset($argv[4]) && $argv[4] == 'now')."\n";
+	} elseif ($what == 'issues') {
+		// issues DAYS: the daily read of the monthly security checks, DAYS from now
+		OnboardingService::$now = dol_now() + ((int) (isset($argv[3]) ? $argv[3] : 0)) * 86400;
+		echo $sec->issues()."\n";
+	} elseif ($what == 'openissues') {
+		echo json_encode((object) $sec->openIssues())."\n";
 	} elseif ($what == 'reviews') {
 		echo json_encode((object) $sec->reviews())."\n";
 	} elseif ($what == 'reviewlink') {
