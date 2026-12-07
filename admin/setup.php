@@ -118,7 +118,7 @@ $sections = array(
 		'ONBOARDING_PURCHASE_RECEIPT_DAYS' => array('Receipt within (days)', 'text', 'A reimbursement must be filed within this many days of buying. Keeps reimbursements tax free for the member under the IRS accountable plan rules.'),
 	),
 	'Member tab' => array(
-		'ONBOARDING_TAB_URL' => array('Tab address', 'text', 'Where the website serves the tab pages, for example https://tab.comogadget.casa . Members, Onboarding, Member tabs lists the link for each tag from it. Default https://tab.comogadget.casa .'),
+		'ONBOARDING_TAB_URL' => array('Tab address', 'text', 'Where the website serves the tab pages, for example https://tab.columbiagadgetworks.org . Members, Onboarding, Member tabs lists the link for each tag from it. Default https://tab.columbiagadgetworks.org .'),
 		'ONBOARDING_TAB_CAMPAIGN_CODE' => array('Top-up campaign code', 'text', 'The Givebutter campaign members add money to their tab on, for example the code at the end of its link. A payment there goes on the tab of the member with the payer\'s email; one that matches nobody waits under Members, Onboarding, Member tabs. Give it its own campaign, not the dues one. Empty: top-ups are not recorded.'),
 		'ONBOARDING_TAB_TOPUP_URL' => array('Top-up page', 'text', 'The link the tab\'s "Add funds" page sends members to, for example https://givebutter.com/xxxxxx . They must pay with the email on their member card.'),
 		'ONBOARDING_TAB_WELCOME' => array('Starting credit', 'text', 'Every active member gets this much once, new members as soon as they are active. Default 5; 0 turns it off for members who have not had it yet.'),

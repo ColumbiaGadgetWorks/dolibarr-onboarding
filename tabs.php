@@ -40,7 +40,7 @@ if ($canwrite && in_array($action, array('assign', 'adjust', 'retry'), true)) {
 }
 
 $only = (int) GETPOST('member', 'int');
-$base = rtrim(getDolGlobalString('ONBOARDING_TAB_URL', 'https://tab.comogadget.casa'), '/');
+$base = rtrim(getDolGlobalString('ONBOARDING_TAB_URL', 'https://tab.columbiagadgetworks.org'), '/');
 
 $members = array();
 $res = $db->query("SELECT rowid, firstname, lastname, email FROM ".$db->prefix()."adherent WHERE statut = 1 AND entity IN (".getEntity('adherent').") ORDER BY lastname, firstname");
