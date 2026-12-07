@@ -43,21 +43,27 @@ if (cat.status === 404) {
 } else {
   const c = await cat.json();
   assert.ok(Array.isArray(c.tools), 'the Worker serves a training catalog');
-  assert.match(await (await fetch(`${SITE}/training/book/`)).text(), /id="?tb-email/, 'booking page is served');
-  const t = await post(`${SITE}/api/training/trainee`, { email: `stack-train-${Date.now()}@example.test` });
-  assert.equal(t.kind, 'new', JSON.stringify(t));
-  assert.ok(t.session, 'a session for the next steps');
-  const slots = await (await fetch(`${SITE}/api/training/slots?tool=3d-printers`)).json();
-  assert.equal(slots.ok, true, JSON.stringify(slots));
-  const look = await post(`${SITE}/api/training/lookup`, { email: 'nobody@example.test' });
-  assert.equal(look.found, false);
-  // On-the-spot trainings, when the website branch has them.
-  const tr = await fetch(`${SITE}/api/training/trainer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'nobody@example.test' }) });
-  if (tr.status === 404) {
-    console.log('(this website branch has no on-the-spot trainings yet; skipped)');
+  const book = await (await fetch(`${SITE}/training/book/`)).text();
+  // The website can pause booking (trainingPaused in its hugo.toml); the page then says so instead of showing the form.
+  if (/Training booking and payment are paused/.test(book)) {
+    console.log('(this website branch has training booking paused; booking steps skipped)');
   } else {
-    assert.equal((await tr.json()).ok, true, 'the same answer for anyone');
-    assert.equal((await post(`${SITE}/api/training/spot`, { ref: 'TR-0000', key: 'f'.repeat(48) })).status, 404);
+    assert.match(book, /id="?tb-email/, 'booking page is served');
+    const t = await post(`${SITE}/api/training/trainee`, { email: `stack-train-${Date.now()}@example.test` });
+    assert.equal(t.kind, 'new', JSON.stringify(t));
+    assert.ok(t.session, 'a session for the next steps');
+    const slots = await (await fetch(`${SITE}/api/training/slots?tool=3d-printers`)).json();
+    assert.equal(slots.ok, true, JSON.stringify(slots));
+    const look = await post(`${SITE}/api/training/lookup`, { email: 'nobody@example.test' });
+    assert.equal(look.found, false);
+    // On-the-spot trainings, when the website branch has them.
+    const tr = await fetch(`${SITE}/api/training/trainer`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'nobody@example.test' }) });
+    if (tr.status === 404) {
+      console.log('(this website branch has no on-the-spot trainings yet; skipped)');
+    } else {
+      assert.equal((await tr.json()).ok, true, 'the same answer for anyone');
+      assert.equal((await post(`${SITE}/api/training/spot`, { ref: 'TR-0000', key: 'f'.repeat(48) })).status, 404);
+    }
   }
 }
 console.log('STACK OK');
