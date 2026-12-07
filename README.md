@@ -734,6 +734,17 @@ redirect URIs in the Plaid dashboard. Ask Plaid only for the Transactions produc
 In the sandbox environment the test bank logs in with `user_good` / `pass_good`. Feed a test
 Dolibarr account from it, never a real one, and disconnect when done.
 
+**Moving to production.** Disconnect every sandbox login first (its access does not work in
+production, and each hourly read would fail until it is gone). Then put the production secret
+on the setup page, set the environment to `production`, and connect each real bank. Banks that
+log in on their own site (US Bank) also need CGW's company profile and the OAuth registration
+finished in the Plaid dashboard, which can take Plaid a few days per bank. Plaid covers banks
+and cards, not Venmo or PayPal: PayPal has its own sync (above), Venmo its statement CSV.
+
+Every Plaid call is logged with Plaid's `request_id`, and every Link session with its
+`link_session_id` (Dolibarr's log, and the message when Plaid's window fails): give these to
+Plaid's support when asking about a connection.
+
 ## Security and records
 
 What the information security and records policy (`governance/policies/information-security.md`
@@ -762,10 +773,18 @@ in cgwmanagement) asks Dolibarr to do by itself:
 - **Monthly security check:** `.github/workflows/security-scan.yml` scans the images Skynet runs
   (`.github/scan-images.txt`) and this repository with Trivy on the 2nd of each month, and files
   an issue labelled `security` with the findings and the month's update checklist.
+- **Security checks emailed:** every day the daily job reads the open issues labelled `security`
+  in this repository (public, so no token is needed) and emails the security owner when one
+  appears, then every 7 days until it is closed. From day 14 the email is marked **Overdue**:
+  the policy fixes critical and high findings within 14 days. Needs attention shows **Security
+  checks open**, urgent once one is overdue. When GitHub cannot be read nothing changes, and
+  after three days the alerts address is told. The scan also assigns its issue to the security
+  owner's GitHub login (repository variable `SECURITY_OWNER_GITHUB`).
 
 Set on the setup page, Security: the security owner's email (empty: whoever holds the
 `security` tag, or with nobody tagged, the secretary), removing logins on or off, the other
-accounts to remove people from, and the years bank data is kept.
+accounts to remove people from, the years bank data is kept, and the repository whose security
+issues are read (`off` to stop).
 
 ## Yearly filings
 

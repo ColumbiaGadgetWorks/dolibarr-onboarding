@@ -81,11 +81,14 @@ class OnboardingPlaid
 		$r = getURLContent(self::base().$path, 'POSTALREADYFORMATED', json_encode($body), 1, array('Content-Type: application/json', 'Accept: application/json', 'Plaid-Version: 2020-09-14'), array('http', 'https'), 2);
 		$code = isset($r['http_code']) ? (int) $r['http_code'] : 0;
 		$json = json_decode((string) (isset($r['content']) ? $r['content'] : ''), true);
+		// Plaid's request_id names the call when asking Plaid's support about it.
+		$rid = is_array($json) && !empty($json['request_id']) ? (string) $json['request_id'] : '';
 		if ($code == 200 && is_array($json)) {
+			dol_syslog('Onboarding: Plaid '.$path.' ok'.($rid !== '' ? ', request_id '.$rid : ''), LOG_DEBUG);
 			return $json;
 		}
 		$this->errorCode = is_array($json) && isset($json['error_code']) ? (string) $json['error_code'] : '';
-		$this->error = 'Plaid '.$path.' failed (HTTP '.($code ?: '?').($this->errorCode !== '' ? ', '.$this->errorCode : '').(is_array($json) && !empty($json['error_message']) ? ': '.$json['error_message'] : (isset($r['curl_error_msg']) && $r['curl_error_msg'] ? ', '.$r['curl_error_msg'] : '')).')';
+		$this->error = 'Plaid '.$path.' failed (HTTP '.($code ?: '?').($this->errorCode !== '' ? ', '.$this->errorCode : '').(is_array($json) && !empty($json['error_message']) ? ': '.$json['error_message'] : (isset($r['curl_error_msg']) && $r['curl_error_msg'] ? ', '.$r['curl_error_msg'] : '')).($rid !== '' ? ', request_id '.$rid : '').')';
 		dol_syslog('Onboarding: '.$this->error, LOG_WARNING);
 		return null;
 	}

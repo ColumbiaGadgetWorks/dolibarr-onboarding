@@ -61,6 +61,8 @@ $consts = array(
 	'MAIN_MAIL_EMAIL_FROM' => 'dolibarr@example.test',
 	'MAIN_INFO_SOCIETE_NOM' => 'Sandbox Makerspace',
 	'MAIN_DISABLE_ALL_MAILS' => '0',
+	// The security checks are read from the fake GitHub only in e2e-security.mjs.
+	'ONBOARDING_SECURITY_ISSUES_REPO' => 'off',
 );
 foreach ($consts as $name => $value) {
 	dolibarr_set_const($db, $name, $value, 'chaine', 0, '', $conf->entity);

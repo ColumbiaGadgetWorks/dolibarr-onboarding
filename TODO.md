@@ -6,7 +6,7 @@ and management repositories: things the makerspace tracks by hand today.
 
 ## High priority: records, privacy and access policy
 
-Needed for Plaid's production review. The policy is
+Plaid approved CGW for production in December 2026. The policy is
 `governance/policies/information-security.md` in cgwmanagement (adopted by merging its pull
 request); the privacy page says the same on the website. The four officers stay Dolibarr
 administrators (decided 2026-10-28). Built in 0.16: logins disabled when a role ends, bank data
@@ -16,15 +16,15 @@ deleted after 7 years, Access review page, monthly security scan.
 
 | Attestation | How | Status |
 |---|---|---|
-| Documented access control policy | `PERMISSIONS.md` and the policy, section 2 | Attest once the policy is merged |
+| Documented access control policy | `PERMISSIONS.md` and the policy, section 2 | Policy merged: attest |
 | Zero trust access architecture | Dolibarr only through Cloudflare (HTTPS) and VoidAuth sign-in; every page needs a session or a signed link. Cloudflare Access in front is not needed for now | Attest now (VoidAuth requires a second step) |
 | Centralized identity and access management | Dolibarr signs in only through VoidAuth (OIDC); no Dolibarr passwords | Same |
 | MFA where Plaid Link is deployed | VoidAuth requires an authenticator app or passkey for every account | Same |
-| Information Security Policy | The policy | Attest once merged |
-| Data deletion and retention policy | The policy, section 8; the daily job deletes bank data after 7 years | Attest once merged |
-| Patches vulnerabilities within a defined SLA | The policy, section 4: critical and high within 14 days, others 60; the monthly security check issue | Attest after the first monthly check |
-| Vulnerability scanning | Monthly Trivy scan workflow (images in `.github/scan-images.txt`) and Dependabot alerts on the repositories | Attest after the first scan |
-| Automated de-provisioning | Module 0.16: logins of people whose membership or officer tag ended are disabled, with a checklist to the security owner | Attest once officers' logins are linked to member cards |
+| Information Security Policy | The policy | Policy merged: attest |
+| Data deletion and retention policy | The policy, section 8; the daily job deletes bank data after 7 years | Policy merged: attest |
+| Patches vulnerabilities within a defined SLA | The policy, section 4: critical and high within 14 days, others 60; the monthly security check issue | Dolibarr runs the floating `dolibarr/dolibarr:24` tag and the database `mariadb:11.4`, both updated weekly by Unraid's Auto Update Applications, so patches arrive without anyone; the monthly scan checks they did. Attest once Skynet runs `24` and the next scan is clean |
+| Vulnerability scanning | Monthly Trivy scan workflow (images in `.github/scan-images.txt`) and Dependabot alerts on the repositories | Running since November 2026: attest |
+| Automated de-provisioning | Module 0.16: logins of people whose membership or officer tag ended are disabled, with a checklist to the security owner | Officers' logins linked (December 2026): attest |
 | Periodic access reviews and audits | Module 0.17: the yearly access review emailed to the security owner each April, reminded weekly until done, each year recorded on the Access review page | Attest after the first review |
 
 ## Door access emails
@@ -86,9 +86,9 @@ Would replace most of the emails above, which could stay as a fallback.
     Google, GitHub, Cloudflare), at least two people with access to each, and a yearly
     review that asks each owner to confirm.
 12. **Bank statement upload and monthly close.** Central Bank has no free feed
-    (SimpleFIN does not cover business checking). Bank feeds through Plaid are built (0.15);
-    they go live once Plaid's production review passes. Until then upload the statement each
-    month. Still to build: the treasurer signs off the month by email
+    (SimpleFIN does not cover business checking). Bank feeds through Plaid are built (0.15) and
+    Plaid approved production in December 2026: Central Bank (BusinessLink) and the US Bank card
+    feed once connected. Venmo has no feed: upload its statement CSV each month. Still to build: the treasurer signs off the month by email
     button. Yearly filings would then find every month already there.
 13. **Recurring bills.** Rent ($875 a month), the lathe payments, insurance: expected each
     month, matched to bank lines, flagged when missing. The lease ends 2027-04-30: start

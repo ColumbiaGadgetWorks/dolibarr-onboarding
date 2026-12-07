@@ -170,6 +170,9 @@ const PLAID_SECRET = 'sandbox-plaid-secret';
 const plaidItems = [];
 let PAYPAL_SEARCH = true;
 let GITHUB_EXPIRES = '2099-01-01 00:00:00 UTC';
+// The issues labelled security the fake GitHub lists (see /control/github), and whether it answers.
+let ghIssues = [];
+let ghIssuesDown = false;
 
 // Fake Google Calendar behind a fake Apps Script web app (see /control/gcal):
 // one repeating series (the monthly class: first Tuesday, 6 to 8 PM Chicago, for
@@ -341,6 +344,14 @@ http.createServer(async (req, res) => {
       return json(res, 404, { message: 'Not found.' });
     }
     if (path.startsWith('/github/')) {
+      // The monthly security checks: a public repository's open issues, read without a token.
+      const iss = path.match(/^\/github\/repos\/([^/]+\/[^/]+)\/issues$/);
+      if (iss && req.method === 'GET') {
+        github.push({ method: 'GET', path: path.slice(7) + url.search, body: {} });
+        if (ghIssuesDown) return json(res, 503, { message: 'Service unavailable' });
+        const label = url.searchParams.get('labels') || '';
+        return json(res, 200, ghIssues.filter((i) => (i.state || 'open') === 'open' && (!label || (i.labels || []).some((l) => l.name === label))));
+      }
       // Fake GitHub API for member votes: tag the ballot text, post the result.
       if (!/^Bearer \S+/.test(req.headers.authorization || '')) return json(res, 401, { message: 'Bad credentials' });
       const gh = (code, obj) => send(res, code, JSON.stringify(obj), 'application/json', { 'github-authentication-token-expiration': GITHUB_EXPIRES });
@@ -381,7 +392,13 @@ http.createServer(async (req, res) => {
       return json(res, 200, { calls: gcal.calls, series: gcal.series, instances: [...gcal.instances.values()], singles: [...gcal.singles.values()] });
     }
     if (path === '/control/github') {
-      if (req.method === 'POST') { const b = await readBody(req); if (b.expires) GITHUB_EXPIRES = b.expires; github.length = 0; }
+      if (req.method === 'POST') {
+        const b = await readBody(req);
+        if (b.expires) GITHUB_EXPIRES = b.expires;
+        if (b.issues) ghIssues = b.issues;
+        if (b.issuesDown !== undefined) ghIssuesDown = !!b.issuesDown;
+        github.length = 0;
+      }
       return json(res, 200, { calls: github });
     }
     // Stands in for the raw module descriptor on GitHub, for the update check.

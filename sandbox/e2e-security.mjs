@@ -1,6 +1,7 @@
 // The information security and records policy's automatic parts: a login is
 // disabled when its officer tag or membership ends (warned first, put right in
-// time), the setting that turns it off, and bank data deleted after 7 years.
+// time), the setting that turns it off, bank data deleted after 7 years, the
+// yearly access review, and the monthly security checks read from GitHub.
 //
 //   node e2e-security.mjs   (after e2e-purchase.mjs)
 import { execFileSync } from 'node:child_process';
@@ -8,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const MAIL = process.env.MAIL_URL || 'http://localhost:8025';
+const MOCK = process.env.MOCK_URL || 'http://localhost:8090';
 const stamp = Date.now();
 const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
 const tickIn = (input, ...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
@@ -137,6 +139,34 @@ try {
   assert.equal(JSON.parse(sec('reviews'))[year].by, owner);
   assert.equal(sec('yearly', '15'), `access review: ${year} done`, 'no more reminders');
 
+  step('the monthly security check: emailed when its issue opens, reminded weekly, overdue after 14 days, quiet once closed');
+  const ghControl = async (b) => (await (await fetch(`${MOCK}/control/github`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).json()).calls;
+  pu('const', 'ONBOARDING_GITHUB_API', 'http://givebutter:8090/github');
+  pu('const', 'ONBOARDING_SECURITY_ISSUES_REPO', 'ColumbiaGadgetWorks/dolibarr-onboarding');
+  const title = `Monthly security check ${stamp}`;
+  const filed = { number: 900, title, state: 'open', labels: [{ name: 'security' }], html_url: 'https://github.com/ColumbiaGadgetWorks/dolibarr-onboarding/issues/900', created_at: new Date(Date.now() - 86400e3).toISOString(), body: 'The monthly security check.
+
+## Found: 7 (high and critical with a fix available)
+' };
+  const pr = { number: 901, title: 'Not a security check', state: 'open', labels: [{ name: 'security' }], pull_request: {}, created_at: filed.created_at };
+  await ghControl({ issues: [filed, pr], issuesDown: false });
+  assert.equal(sec('issues', '0'), 'security checks: 1 open, 1 sent, 0 reminded', 'a pull request is not a security check');
+  assert.ok(await heard(owner, `Security check open: ${title}`), 'the security owner is emailed');
+  assert.equal(JSON.parse(sec('openissues'))['900'].found, 7);
+  assert.equal(sec('issues', '1'), 'security checks: 1 open, 0 sent, 0 reminded', 'once, not every day');
+  assert.equal(sec('issues', '7'), 'security checks: 1 open, 0 sent, 1 reminded');
+  assert.ok(await heard(owner, `Reminder: Security check open: ${title}`));
+  assert.equal(sec('issues', '14'), 'security checks: 1 open, 0 sent, 1 reminded');
+  assert.ok(await heard(owner, `Overdue: Security check open: ${title}`), 'past the 14 days: overdue');
+  await ghControl({ issuesDown: true });
+  assert.match(sec('issues', '15'), /^security checks: GitHub not read/);
+  assert.ok(JSON.parse(sec('openissues'))['900'], 'GitHub down: what was open stays open');
+  await ghControl({ issues: [], issuesDown: false });
+  assert.equal(sec('issues', '16'), 'security checks: 0 open, 0 sent, 0 reminded', 'closed: no more emails');
+  assert.deepEqual(JSON.parse(sec('openissues')), {});
+  pu('const', 'ONBOARDING_SECURITY_ISSUES_REPO', 'off');
+  assert.equal(sec('issues', '0'), 'security checks: off');
+
   step('settings saved as one line by the old setup page get their line breaks back');
   const area = (...a) => last(tick('areas', ...a));
   const home = readFileSync(new URL('../home.default.yaml', import.meta.url), 'utf8');
@@ -155,4 +185,6 @@ try {
   pu('const', 'ONBOARDING_BANKDATA_YEARS', '7');
   pu('const', 'ONBOARDING_DEPROVISION', 'on');
   pu('const', 'ONBOARDING_SECURITY_EMAIL', '');
+  pu('const', 'ONBOARDING_SECURITY_ISSUES_REPO', 'off');
+  pu('const', 'ONBOARDING_SECURITY_ISSUES', '{}');
 }
