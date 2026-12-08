@@ -36,6 +36,7 @@ class OnboardingAttention
 		'CRON_SECURITY' => 'Removing logins and old bank data is failing',
 		'DEPROVISION_LAST_ADMIN' => 'The last administrator should be disabled',
 		'SECURITY_ISSUES' => 'The monthly security checks cannot be read from GitHub',
+		'VENMO_EMAIL' => 'Venmo payment emails are not reaching Dolibarr',
 	);
 
 	/**

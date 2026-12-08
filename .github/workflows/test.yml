@@ -67,6 +67,8 @@ jobs:
         run: node e2e-reconcile.mjs
       - name: Bank feeds (Plaid)
         run: node e2e-plaid.mjs
+      - name: Venmo emails
+        run: node e2e-venmo.mjs
       - name: Security policy (logins, retention)
         run: node e2e-security.mjs
       - name: Free classes

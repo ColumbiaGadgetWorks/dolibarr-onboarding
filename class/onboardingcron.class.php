@@ -100,6 +100,8 @@ class OnboardingCron
 			return 1;
 		}
 		$svc->alertClear('cron-reconcile', 'Reconciling bank accounts works again.');
+		dol_include_once('/onboarding/class/venmo.class.php');
+		$this->output .= '; '.(new OnboardingVenmo($this->db, $svc))->daily();
 		dol_include_once('/onboarding/class/security.class.php');
 		try {
 			$sec = new OnboardingSecurity($this->db, $svc);

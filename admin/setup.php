@@ -21,6 +21,7 @@ dol_include_once('/onboarding/class/givebutter.class.php');
 dol_include_once('/onboarding/class/home.class.php');
 dol_include_once('/onboarding/class/security.class.php');
 dol_include_once('/onboarding/class/freeclass.class.php');
+dol_include_once('/onboarding/class/venmo.class.php');
 
 if (!$user->admin) {
 	accessforbidden();
@@ -148,6 +149,10 @@ $sections = array(
 		'ONBOARDING_PLAID_ENV' => array('Environment (sandbox or production)', 'text', 'Default sandbox: Plaid\'s test banks only (user_good / pass_good). production once Plaid approves the account. Changing it does not move connected banks: disconnect them and connect again.'),
 		'ONBOARDING_PLAID_REDIRECT_URI' => array('Redirect address', 'text', 'For banks with their own login page (OAuth, e.g. US Bank): this Dolibarr\'s Bank feeds page, e.g. https://dolibarr.adman.casa/custom/onboarding/plaid.php . Add the same address in the Plaid dashboard, Developers, API, Allowed redirect URIs.'),
 		'ONBOARDING_PLAID_API_BASE' => array('Plaid API address', 'text', 'Only change this to point at the sandbox.'),
+	),
+	'Venmo emails' => array(
+		'ONBOARDING_VENMO_SECRET' => array('Venmo email script secret', 'secret', 'Venmo has no API, so a Google Apps Script in the mailbox that gets Venmo's emails (google/venmo-email.gs in this module; see the README, Venmo emails) reads only Venmo's payment emails for the organization's Venmo profile and reports the payments here every hour, as Venmo statement lines. A long random string (at least 20 characters), the same as the script's DOLIBARR_SECRET property. Empty: reports are refused. The script's DOLIBARR_URL is '.OnboardingService::publicUrl('venmo.php').' . '.(($vl = OnboardingVenmo::last()) ? 'Last report '.dol_print_date($vl['t'], 'dayhour').': '.$vl['result'] : 'No report yet.')),
+		'ONBOARDING_VENMO_ACCOUNT' => array('Venmo account', 'text', 'The Dolibarr bank account (ref or label) the payments go on. Default VENMO.'),
 	),
 	'Reconciling' => array(
 		'ONBOARDING_RECONCILE_DAYS' => array('Days apart a statement line and its entry may be', 'text', 'Default 5. Reconcile bank accounts matches a statement line to the Dolibarr entry with the same amount at most this many days away (banks post a day or two after PayPal or Givebutter send).'),
