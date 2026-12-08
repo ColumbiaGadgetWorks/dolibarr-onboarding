@@ -77,7 +77,7 @@ jobs:
           scan 'This repository' fs --scanners vuln,secret .
           echo "TOTAL=$total" >> "$GITHUB_ENV"
           echo "ACCEPTED=$accepted" >> "$GITHUB_ENV"
-          { echo "Found: $total, accepted as not applying: $accepted"; echo; cat report.md; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "Found: $total, accepted as not applying: $accepted"; echo; cat report.md; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: File the month's issue
         if: github.event_name != 'pull_request'
         env:
