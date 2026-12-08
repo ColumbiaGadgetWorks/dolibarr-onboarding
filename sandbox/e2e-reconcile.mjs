@@ -83,6 +83,11 @@ line(card, -6, -23.45, 'Hardware store');
 line(card, -5, -10, 'Coffee');
 const cardCsv = `"Date","Transaction","Name","Memo","Amount"\n"${day(-6)}","DEBIT","HARDWARE STORE","x","23.45"\n"${day(-4)}","DEBIT","COFFEE","x","10.00"\n`;
 assert.match(tick(['reconcile', 'upload', card, 'usbank.csv'], cardCsv), /2 entries reconciled/);
+tick(['reconcile', 'upload', card, 'usbank-2.csv'], `"Date","Transaction","Name","Memo","Amount"\n"${day(-3)}","DEBIT","LUMBER YARD","x","41.20"\n`);
+const lumber = json('reconcile', 'open', card).find((r) => /LUMBER YARD/.test(r.label));
+assert.match(tick(['reconcile', 'decide', lumber.rowid, 'add']), /Added to .* and reconciled/);
+assert.equal(sql(`SELECT fk_type FROM llx_bank WHERE fk_account = ${Number(card)} AND label LIKE '%LUMBER YARD%'`), 'CB', 'an entry added on a card account is typed Credit card, not Bank transfer');
+assert.equal(sql(`SELECT fk_type FROM llx_bank WHERE fk_account = ${Number(chk)} AND ABS(amount + 7.5) < 0.005`), 'VIR', 'on a checking account it stays Bank transfer');
 
 step('payments with their fee on one line: full amount plus fee, or after the fee; memo and pending rows skipped');
 const pp = account(`Processor R${stamp}`);
