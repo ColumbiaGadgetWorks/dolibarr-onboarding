@@ -1060,7 +1060,36 @@ permissions. The channel itself should let members read but not send messages or
 threads; the bot needs View, Send Messages, Create Private Threads, Send Messages in Threads,
 Manage Threads, Embed Links and Attach Files there.
 
-Member votes stay on email for now.
+### Member votes on Discord
+
+With a **Voting channel ID** set as well, member votes (see Member votes) run on Discord:
+
+- Each voter Discord can reach gets **one private thread** in the voting channel for the whole
+  vote: the notice (with **Run for a board seat**, the same page as the email's link), the
+  reminder the week before, and the ballot with a **Vote** button. Members Discord cannot
+  reach get the emails as before; "Also email" decides whether the others get them too.
+- **Vote** opens the ballot on screens only the voter sees: one question at a time, with the
+  candidates' statements and a link to the proposed text, then a page to check the answers
+  before **Cast my ballot**. Nothing is stored until it is cast, and then exactly as from the
+  email ballot: the roll records the day they voted, the answers only add to the counts. The
+  thread only ever says that they voted. A member can vote from either place, once.
+- The notice, each bylaw question (with a public thread to discuss it, in place of a pull
+  request), the opening and the result are **posted in the channel**, mentioning no one.
+  Never for a practice vote, and not while **Only these people, for now** is set. With the
+  GitHub token set, the result is posted on GitHub as well.
+- The Secretary and the President get the vote's messages in their own thread in the
+  **approvals** channel, each with the steps that can be taken now as buttons (Send notice,
+  Send reminder, Open voting, Remind non-voters, and Close for a practice vote) and a link to
+  the vote panel, where questions and candidates are edited. Send notice and Open voting ask
+  to confirm. A tiebreak comes as a list of the tied candidates to pick the winner from.
+- Ballots on Discord go out with the 15-minute job, at most 40 a run (5 when the vote panel
+  is open), so a large roll takes a few runs; emails go out as before.
+
+### Updating to 0.31
+
+Nothing to do in Dolibarr. Make the voting channel (members may view it and send messages in
+threads, not send messages in the channel), give the bot there the approvals channel's
+permissions plus **Create Public Threads**, and set **Voting channel ID**.
 
 ### Updating to 0.30
 

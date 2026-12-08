@@ -90,6 +90,8 @@ jobs:
         run: node e2e-security.mjs
       - name: Free classes
         run: node e2e-freeclass.mjs
+      - name: Member votes on Discord
+        run: node e2e-vote-discord.mjs
       - name: Staff pages render
         run: bash smoke-pages.sh
       - name: Logs

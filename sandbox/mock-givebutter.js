@@ -397,8 +397,9 @@ http.createServer(async (req, res) => {
       if (b.type === 'ask') {
         const id = find(b.person);
         if (!id) return json(res, 404, { ok: false, error: 'no-user' });
-        return json(res, 200, { ok: true, user_id: id, thread_id: `${++seq}01`, message_id: `${++seq}02` });
+        return json(res, 200, { ok: true, user_id: id, thread_id: /^\d+$/.test(String(b.thread_id || '')) ? String(b.thread_id) : `${++seq}01`, message_id: `${++seq}02` });
       }
+      if (b.type === 'post') return json(res, 200, { ok: true, message_id: `${++seq}03`, thread_id: b.thread_name ? `${++seq}04` : '' });
       if (b.type === 'close') return json(res, 200, { ok: true, done: (b.items || []).length });
       if (b.type === 'alert') {
         const people = (b.people || []).map((p) => ({ email: p.email, user_id: find(p) })).filter((p) => p.user_id);
