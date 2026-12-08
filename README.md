@@ -376,7 +376,10 @@ move the tag and everything follows: the new person gets the approval emails and
 old one stops. Several people may hold a role. The setup page lists every role tag with who
 holds it right now, flags a holder with no member code, and has a **Create the role tags**
 button (enabling the module also creates them). Only validated members count. A zone with no
-boss needs no boss's approval. The board is everyone tagged with a board role. When a request
+boss needs no boss's approval. The board is everyone tagged with a board role. A request still
+waiting for approval has a **Resend to approvers** button on the Purchase requests page: it emails
+the approval links again to everyone who still has to approve, as tagged today, so a request filed
+before a zone boss changed reaches the new boss (who approved already is not asked again). When a request
 is approved the treasurer is emailed links to its receipts (or its items). Approved requests
 wait under Members, Onboarding, **Purchase requests**, where the treasurer checks the receipts
 and presses **Mark reimbursed** after paying the member back, or orders the items, attaches the
@@ -642,8 +645,9 @@ bank accounts** does the matching:
 - **PayPal** is read from PayPal through the PayPal sync's connection, from the oldest
   unreconciled entry on, by the button and by the daily job. The account's ref must be
   `PAYPAL`.
-- **Venmo** is read from Venmo's payment emails every hour, once the Venmo email script is
-  set up (Venmo emails, below). The monthly statement CSV is still uploaded, as the check.
+- **Venmo** is read from Venmo's payment and transfer emails every hour, once the Venmo email
+  script is set up (Venmo emails, below). Its fees are worked out; the statement CSV is uploaded
+  once a year, as the check.
 - **Every other account**: upload the monthly statement PDF, or the transactions as
   downloaded from online banking, CSV, Excel, OFX or QFX (Central Bank's Activity export, the US Bank card's download, Givebutter's
   Transactions and Payouts exports, Venmo's statement CSV). Lines above the column names are
@@ -760,18 +764,31 @@ matched to entries, entered by the rules (sodas), or left for a person, as with 
   from Venmo (DMARC or DKIM) that says "Sent to" or "Sent from" that handle. Personal Venmo
   payments in the same mailbox name the person's own handle and are never sent. From each
   payment it sends the Venmo transaction id, date, amount, in or out, the other person's name
-  and the note. Its Google permission is read-only mail (`gmail.readonly`), plus calling Dolibarr
+  and the note. With `VENMO_BANK` set (the last 4 digits of the organization's bank account), it
+  also reads Venmo's "Standard transfer initiated" emails, and sends only the transfers to that
+  account (id, date, amount, bank name); a transfer to any other account (a personal one) is
+  never sent. Its Google permission is read-only mail (`gmail.readonly`), plus calling Dolibarr
   and running on a timer. Google's permission covers the whole mailbox; the code is what keeps
   it to Venmo's emails, and it is short enough to read (`google/venmo-email.gs`).
 - **What it leaves out.** Payments from the organization's profile paid with a card or bank
-  (they are not in the Venmo balance), pending ones, and Venmo's fees, which its emails do not
-  show. Emails from the handle it cannot read are counted in the report.
+  (they are not in the Venmo balance), pending ones, and Instant transfers (their fee is not in
+  the email). Emails it cannot read are counted in the report.
+- **Venmo's fee is worked out.** Its emails don't show it, but it is a formula: 1.9% + $0.10 on a
+  payment received, rounded down to the cent (setup page, Venmo fee; it matched every fee on the
+  2026 statements). Each payment's fee comes in with it, and the `Fee:` rule enters it.
 - **Signed reports.** Each report is signed (HMAC-SHA256 of the time and body) with the secret
   on the setup page and must be at most 15 minutes old; anything else is refused. A payment
   already kept (by its Venmo id) is never kept twice.
-- **The monthly statement is still uploaded** (Reconcile bank accounts, the Venmo account).
-  A line the emails already gave (same Venmo id and amount) is not kept again; only its fee is
-  added, which the `Fee:` rule enters. Lines the emails missed come in as usual.
+- **The statement is a yearly check** (Reconcile bank accounts, the Venmo account: the year's
+  statement CSVs). A line the emails already gave (same Venmo id and amount; a transfer, which
+  Venmo's email gives another id, by amount and a date at most 3 days away) is not kept again.
+  A fee that differs from the worked-out one adds only the difference ("Fee: difference from
+  the worked-out fee", entered by the `Fee:` rule). Lines the emails missed come in as usual,
+  and the year's ending balance shows whether anything is still missing. Upload a month sooner
+  when the report says emails could not be read.
+- **Transfers to the bank** come in as "Standard Transfer to ..." lines. A rule such as
+  `[Venmo] out: Standard Transfer => transfer CENTRAL` enters each one as the transfer, and the
+  bank's deposit then matches it.
 - **Silence is noticed.** The script reports every hour, payments or not. Two days without a
   report: an alert, and Needs attention shows it.
 - With the emails on, Venmo sodas no longer need typing in by the month: the soda rule enters
@@ -793,8 +810,9 @@ matched to entries, entered by the rules (sodas), or left for a person, as with 
    editor, replace `appsscript.json` with `google/venmo-email.appsscript.json` (it turns on the
    Gmail service and asks for read-only mail).
 4. **Project Settings, Script properties**: `DOLIBARR_URL` = the address from step 1,
-   `DOLIBARR_SECRET` = the secret from step 1. `VENMO_HANDLE` only if the handle is not
-   `columbiagadgetworks`.
+   `DOLIBARR_SECRET` = the secret from step 1. `VENMO_BANK` = the last 4 digits of the
+   bank account Venmo transfers to, as its transfer emails show it (`····1234`), to send those
+   transfers too. `VENMO_HANDLE` only if the handle is not `columbiagadgetworks`.
 5. In the editor, pick **setup** and **Run**; allow what Google asks. It makes the hourly timer
    and sends the first report; the setup page shows it under Venmo emails.
 6. Optional: pick **venmoBackfill** and Run to send the last 60 days (`BACKFILL_DAYS` to change).

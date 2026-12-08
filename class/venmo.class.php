@@ -5,11 +5,14 @@
  * Venmo payments read from Venmo's own emails. Venmo has no API, so a Google
  * Apps Script in the mailbox that gets them (google/venmo-email.gs) reads only
  * Venmo's payment emails for the organization's Venmo profile and posts a
- * signed report here (public/venmo.php) every hour. Each payment becomes a
- * statement line of the Venmo account, matched and entered by the rules like
- * an uploaded Venmo statement. The monthly statement upload stays the final
- * check: its lines that the emails already gave are left out as duplicates,
- * and it adds Venmo's fees, which the emails do not show.
+ * signed report here (public/venmo.php) every hour. Each payment, and each
+ * transfer to the organization's bank, becomes a statement line of the Venmo
+ * account, matched and entered by the rules like an uploaded Venmo statement.
+ * Venmo's fee, which its emails don't show, is worked out from its formula
+ * (setup page). The statement is then only a check, uploaded once a year: its
+ * lines the emails already gave are left out as duplicates, a fee that differs
+ * from the worked-out one adds the difference, and what the emails missed
+ * comes in as usual.
  */
 
 dol_include_once('/onboarding/class/onboarding.class.php');
@@ -28,6 +31,11 @@ class OnboardingVenmo
 	const MAX_PAYMENTS = 500;
 	/** The script reports every hour, payments or not: silent this long means it stopped */
 	const SILENT_DAYS = 2;
+	/** Venmo's fee on a payment received, as "percent + fixed" */
+	const FEE = 'ONBOARDING_VENMO_FEE';
+	const DEFAULT_FEE = '1.9% + 0.10';
+	/** How a transfer to the bank is labelled, on Venmo's statement and from its emails */
+	const TRANSFER_LABEL = OnboardingReconcile::VENMO_TRANSFER;
 
 	/** @var DoliDB */
 	public $db;
@@ -98,6 +106,31 @@ class OnboardingVenmo
 	}
 
 	/**
+	 * Venmo's fee on a payment received: percent of it plus a fixed amount,
+	 * rounded down to the cent (1.9% + 0.10: $1.00 pays 0.11, $50.00 pays 1.05).
+	 * Set on the setup page; 0 for none.
+	 *
+	 * @param float $amount Payment received
+	 * @return float The fee, negative (0.0 for none)
+	 */
+	public static function fee($amount)
+	{
+		$set = trim(getDolGlobalString(self::FEE, self::DEFAULT_FEE));
+		if (!preg_match('/^(\d+(?:\.\d+)?)\s*%?\s*(?:\+\s*\$?\s*(\d+(?:\.\d+)?))?$/', $set, $m)) {
+			$set = self::DEFAULT_FEE;
+			preg_match('/^(\d+(?:\.\d+)?)\s*%?\s*(?:\+\s*\$?\s*(\d+(?:\.\d+)?))?$/', $set, $m);
+		}
+		$pct = (float) $m[1];
+		$fixed = isset($m[2]) ? (float) $m[2] : 0.0;
+		$cents = (int) round(abs($amount) * 100);
+		if ($cents <= 0 || ($pct <= 0 && $fixed <= 0)) {
+			return 0.0;
+		}
+		$fee = (int) floor($cents * $pct / 100 + $fixed * 100 + 1e-6);
+		return -min($fee, $cents) / 100;
+	}
+
+	/**
 	 * The report's payments as statement lines. Anything not exactly as
 	 * expected is left out and counted.
 	 *
@@ -115,7 +148,7 @@ class OnboardingVenmo
 			$kind = isset($p['kind']) && is_scalar($p['kind']) ? (string) $p['kind'] : '';
 			$amount = isset($p['amount']) && is_numeric($p['amount']) ? round((float) $p['amount'], 2) : 0.0;
 			$ok = preg_match('/^\d{8,30}$/', $id) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
-			$ok = $ok && in_array($kind, array('in', 'out'), true) && abs($amount) >= 0.01 && abs($amount) <= 100000 && ($amount > 0) === ($kind === 'in');
+			$ok = $ok && in_array($kind, array('in', 'out', 'transfer'), true) && abs($amount) >= 0.01 && abs($amount) <= 100000 && ($amount > 0) === ($kind === 'in');
 			if (!$ok) {
 				$bad++;
 				continue;
@@ -123,8 +156,14 @@ class OnboardingVenmo
 			$name = self::clean(isset($p['name']) ? $p['name'] : '', 100);
 			$note = self::clean(isset($p['note']) ? $p['note'] : '', 200);
 			// Like a Venmo statement line ("Note - Type"), so the same rules fit.
-			$label = ($note !== '' ? $note.' - ' : '').'Payment '.($kind === 'in' ? 'from ' : 'to ').($name !== '' ? $name : 'someone');
-			$rows[] = array('date' => $date, 'amount' => $amount, 'fee' => 0.0, 'alts' => array(), 'label' => dol_trunc($label, 250, 'right', 'UTF-8', 1), 'ref' => $id, 'balance' => null);
+			if ($kind === 'transfer') {
+				$label = self::TRANSFER_LABEL.' to '.($name !== '' ? $name : 'the bank');
+			} else {
+				$label = ($note !== '' ? $note.' - ' : '').'Payment '.($kind === 'in' ? 'from ' : 'to ').($name !== '' ? $name : 'someone');
+			}
+			// Venmo's emails don't show its fee, but it is a fixed formula: worked out here, checked by the statement.
+			$fee = $kind === 'in' ? self::fee($amount) : 0.0;
+			$rows[] = array('date' => $date, 'amount' => $amount, 'fee' => $fee, 'alts' => array(), 'label' => dol_trunc($label, 250, 'right', 'UTF-8', 1), 'ref' => $id, 'balance' => null);
 		}
 		$bad += is_array($payments) ? max(0, count($payments) - self::MAX_PAYMENTS) : 0;
 		return array($rows, $bad);
@@ -166,9 +205,13 @@ class OnboardingVenmo
 			// A transaction already kept (by its Venmo id, from an email or a statement) is not kept again.
 			$p = $this->db->prefix();
 			$db = $this->db;
-			$rows = array_values(array_filter($rows, function ($r) use ($db, $p, $acc) {
+			// A transfer to the bank has another id on the statement: one uploaded already is found by amount and date.
+			$rows = array_values(array_filter($rows, function ($r) use ($db, $p, $acc, $rec) {
 				$res = $db->query("SELECT rowid FROM ".$p."onboarding_stmt WHERE fk_account = ".((int) $acc)." AND ref = '".$db->escape($r['ref'])."' LIMIT 1");
-				return !($res && $db->fetch_object($res));
+				if ($res && $db->fetch_object($res)) {
+					return false;
+				}
+				return !(strpos($r['label'], self::TRANSFER_LABEL.' to ') === 0 && $rec->venmoTransfer($acc, $r['date'], $r['amount'], false));
 			}));
 			$done = 0;
 			if ($rows) {
@@ -176,7 +219,7 @@ class OnboardingVenmo
 				$done = $rec->match($acc, $user);
 			}
 			$left = $rec->openCount($acc);
-			$result = 'Venmo emails: '.count($rows).' new payments, '.$done.' entries reconciled'.($left ? ', '.$left.' to check' : '');
+			$result = 'Venmo emails: '.count($rows).' new payments and transfers, '.$done.' entries reconciled'.($left ? ', '.$left.' to check' : '');
 		}
 		if ($bad) {
 			$result .= ', '.$bad.' left out (not understood)';
@@ -184,7 +227,7 @@ class OnboardingVenmo
 		// What the script skipped itself: emails it could not read are worth a look.
 		$unread = isset($report['unread']) && is_numeric($report['unread']) ? (int) $report['unread'] : 0;
 		if ($unread > 0) {
-			$result .= ', '.$unread.' Venmo emails the script could not read (upload the month\'s statement)';
+			$result .= ', '.$unread.' Venmo emails the script could not read (the year\'s statement shows them; upload the month\'s to see them now)';
 		}
 		$forged = isset($report['forged']) && is_numeric($report['forged']) ? (int) $report['forged'] : 0;
 		if ($forged > 0) {

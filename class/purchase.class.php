@@ -1169,6 +1169,43 @@ class OnboardingPurchase
 	}
 
 	/**
+	 * Email the approval links again, to whoever holds the tags today (a new zone boss,
+	 * a new treasurer) and has not approved yet.
+	 *
+	 * @param int $id Request
+	 * @return string Message for the screen, starting with "Error" on failure
+	 */
+	public function resend($id)
+	{
+		$row = $this->fetch($id);
+		if (!$row || $row->status != 'pending') {
+			return 'Error: only a request waiting for approval can be sent again.';
+		}
+		$member = $this->memberById((int) $row->fk_adherent);
+		$name = $member ? trim($member->firstname.' '.$member->lastname) : 'A member';
+		$done = array();
+		foreach ($this->approvalsOf($row) as $a) {
+			$done[] = $a['email'];
+		}
+		$sent = array();
+		$failed = array();
+		foreach ($this->approvers($row) as $a) {
+			if (in_array($a['email'], $done, true)) {
+				continue;
+			}
+			if ($this->svc->mail($a['email'], 'Reminder, please decide: '.$row->ref.' '.self::money($row->amount).' from '.$row->zone, $this->approverBody($row, $a, $name))) {
+				$sent[] = $a['name'].' ('.$a['role'].')';
+			} else {
+				$failed[] = $a['name'];
+			}
+		}
+		if (!$sent && !$failed) {
+			return 'Error: nobody left to ask. Tag the treasurer, the president and the '.$row->zone.' boss on their member cards (Members, the member, Tags), then try again.';
+		}
+		return $row->ref.' sent again to '.($sent ? implode(', ', $sent) : 'nobody').'.'.($failed ? ' Could not email: '.implode(', ', $failed).'.' : '');
+	}
+
+	/**
 	 * Withdraw a request that has not been paid.
 	 *
 	 * @param int $id Request

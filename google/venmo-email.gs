@@ -14,7 +14,11 @@
 //     handle, so they are never sent.
 //   - From each payment it sends the Venmo transaction id, the date, the
 //     amount, in or out, the other person's name and the payment's note.
-//     Nothing else from the mailbox leaves it.
+//   - With VENMO_BANK set (the last 4 digits of the organization's bank
+//     account), it also reads Venmo's "Standard transfer initiated" emails and
+//     sends only those to that account: the transfer id, date, amount and the
+//     bank's name. Transfers to any other account (personal ones) are never
+//     sent. Nothing else from the mailbox leaves it.
 //   - It can only read mail, not send, change or delete it (gmail.readonly).
 //
 // Set up once (see the module's README, Venmo emails):
@@ -31,6 +35,9 @@
 //                          "Venmo email script secret"
 //        VENMO_HANDLE    = only if the organization's Venmo handle is not
 //                          columbiagadgetworks
+//        VENMO_BANK      = the last 4 digits of the organization's bank
+//                          account Venmo transfers to (as Venmo's transfer
+//                          emails show it), to send those transfers too
 //   4. Editor: choose the function setup and Run. Allow access when Google
 //      asks (read email, connect to an external service, run on a timer).
 //      It makes the hourly timer and sends the first report.
@@ -69,15 +76,16 @@ function venmoRun(days) {
   const url = props.getProperty('DOLIBARR_URL') || '';
   const secret = props.getProperty('DOLIBARR_SECRET') || '';
   const handle = (props.getProperty('VENMO_HANDLE') || VENMO_DEFAULT_HANDLE).trim().replace(/^@/, '');
-  if (!/^https:\/\/[^\s]+\/venmo\.php$/.test(url) || secret.length < 20 || !/^[A-Za-z0-9_-]{3,40}$/.test(handle)) {
-    throw new Error('Set the script properties DOLIBARR_URL (https://..../venmo.php) and DOLIBARR_SECRET (20 or more characters) first.');
+  const bank = (props.getProperty('VENMO_BANK') || '').trim();
+  if (!/^https:\/\/[^\s]+\/venmo\.php$/.test(url) || secret.length < 20 || !/^[A-Za-z0-9_-]{3,40}$/.test(handle) || (bank && !/^\d{4}$/.test(bank))) {
+    throw new Error('Set the script properties DOLIBARR_URL (https://..../venmo.php) and DOLIBARR_SECRET (20 or more characters) first; VENMO_BANK, if set, is 4 digits.');
   }
   const sent = JSON.parse(props.getProperty('SENT') || '[]');
   const known = {};
   sent.forEach((id) => { known[id] = true; });
 
-  // Only Venmo's mail that names the organization's handle is even listed.
-  const q = 'from:venmo@venmo.com "@' + handle + '" newer_than:' + days + 'd';
+  // Only Venmo's mail that names the organization's handle (and, with VENMO_BANK, its transfer emails) is even listed.
+  const q = 'from:venmo@venmo.com ' + (bank ? '("@' + handle + '" OR subject:transfer)' : '"@' + handle + '"') + ' newer_than:' + days + 'd';
   const ids = [];
   let pageToken;
   do {
@@ -98,7 +106,8 @@ function venmoRun(days) {
       return;
     }
     const fallback = Utilities.formatDate(new Date(Number(msg.internalDate)), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-    const r = venmoParse(venmoHeader(headers, 'Subject'), venmoBody(msg.payload), handle, fallback);
+    const subject = venmoHeader(headers, 'Subject');
+    const r = /transfer/i.test(subject) ? venmoParseTransfer(subject, venmoBody(msg.payload), bank, fallback) : venmoParse(subject, venmoBody(msg.payload), handle, fallback);
     if (r.skip) {
       counts[r.skip]++;
       return;
@@ -179,6 +188,7 @@ function venmoHtmlText(html) {
     .replace(/<br\s*\/?>|<\/(p|div|td|tr|h\d|li|table)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&middot;/gi, '·').replace(/&bull;/gi, '•')
     .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
     .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(Number(d)))
@@ -263,6 +273,40 @@ function venmoParse(subject, text, handle, fallbackDate) {
   }
   const a = Number(amount);
   return { payment: { id: id[1], date: date, kind: kind, amount: kind === 'in' ? a : -a, name: name.slice(0, 100), note: note } };
+}
+
+/**
+ * One Venmo transfer email: { payment: {id, date, kind: 'transfer', amount, name, note} } for a
+ * Standard transfer to the organization's bank account (bank: its last 4 digits), else { skip }:
+ *   other  - another account's transfer (a personal one), or not a transfer email
+ *   unread - to the organization's account, but not a Standard transfer initiated, or not
+ *            in a form this script knows (an Instant transfer, a failed one: check the statement)
+ */
+function venmoParseTransfer(subject, text, bank, fallbackDate) {
+  const t = String(text || '').replace(/\s+/g, ' ');
+  const dest = t.match(/Destination:? ?(.{2,60}?)\W*(\d{4})(?!\d)/i);
+  if (!bank || !dest || dest[2] !== bank) {
+    return { skip: 'other' };
+  }
+  const s = String(subject || '').replace(/\s+/g, ' ').trim();
+  if (!/^Your Venmo Standard transfer has been initiated$/i.test(s)) {
+    return { skip: 'unread' };
+  }
+  const amount = t.match(/Transfer Amount:? ?\$ ?([0-9][0-9,]*) ?\. ?([0-9]{2})/i);
+  const id = t.match(/Transfer transaction ID:? ?(\d{8,30})/i);
+  if (!amount || !id) {
+    return { skip: 'unread' };
+  }
+  let date = fallbackDate || '';
+  const d = t.match(/Initiated on:? ?(?:[A-Za-z]+,? )?([A-Z][a-z]{2})[a-z]*\.? (\d{1,2}),? (\d{4})/);
+  if (d && VENMO_MONTHS[d[1].toLowerCase()]) {
+    date = d[3] + '-' + ('0' + VENMO_MONTHS[d[1].toLowerCase()]).slice(-2) + '-' + ('0' + d[2]).slice(-2);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return { skip: 'unread' };
+  }
+  const a = Number(amount[1].replace(/,/g, '') + '.' + amount[2]);
+  return { payment: { id: id[1], date: date, kind: 'transfer', amount: -a, name: (dest[1].trim() + ' ending ' + dest[2]).slice(0, 100), note: '' } };
 }
 
 /** Sign and send one report. Non-ASCII is sent escaped, so the signed bytes are plain ASCII. */

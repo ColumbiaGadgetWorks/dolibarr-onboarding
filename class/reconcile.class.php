@@ -29,6 +29,8 @@ class OnboardingReconcile
 {
 	const TYPES = array('csv', 'txt', 'xlsx', 'xls', 'ofx', 'qfx', 'qbo', 'pdf');
 	const MAX_FILE_BYTES = 10485760;
+	/** How Venmo labels a transfer to the bank (its statement; its emails' lines are labelled the same) */
+	const VENMO_TRANSFER = 'Standard Transfer';
 	// Reconciling rules: what to do with a statement line nobody entered.
 	const DEFAULT_RULES = "# A statement line that matches no entry, and fits a rule, is entered by itself.
 # One rule per line:   [account] in: words => accounting account (and its name)
@@ -441,6 +443,24 @@ ACCTVERIFY => 4900 Other income (account checks)
 	}
 
 	/**
+	 * A transaction id as the bank means it. Venmo's CSV wraps its long ids in an
+	 * extra pair of quotes ("4715..." inside the cell) so spreadsheets keep every
+	 * digit, and Excel exports write ="4715...". Either way the id is the digits:
+	 * kept with the quotes, it never matches the same payment from a Venmo email.
+	 *
+	 * @param mixed $s Cell
+	 * @return string
+	 */
+	public static function cleanRef($s)
+	{
+		$s = trim((string) $s);
+		if (preg_match('/^=?"(.*)"$/s', $s, $m) || preg_match("/^'(.*)'$/s", $s, $m)) {
+			$s = trim($m[1]);
+		}
+		return $s;
+	}
+
+	/**
 	 * @param array<int,array<int,mixed>> $table Rows of cells
 	 * @return array<int,array>
 	 */
@@ -554,7 +574,7 @@ ACCTVERIFY => 4900 Other income (account checks)
 				}
 			}
 			$bal = self::amount($cell($row, 'balance'));
-			$out[] = array('date' => $d, 'amount' => (float) $a, 'fee' => $fee, 'alts' => $alts, 'label' => dol_trunc(implode(' - ', $labels), 250, 'right', 'UTF-8', 1), 'ref' => dol_trunc(trim((string) $cell($row, 'ref')), 60, 'right', 'UTF-8', 1), 'balance' => $bal);
+			$out[] = array('date' => $d, 'amount' => (float) $a, 'fee' => $fee, 'alts' => $alts, 'label' => dol_trunc(implode(' - ', $labels), 250, 'right', 'UTF-8', 1), 'ref' => dol_trunc(self::cleanRef($cell($row, 'ref')), 60, 'right', 'UTF-8', 1), 'hashref' => dol_trunc(trim((string) $cell($row, 'ref')), 60, 'right', 'UTF-8', 1), 'balance' => $bal);
 		}
 		return $out;
 	}
@@ -631,15 +651,27 @@ ACCTVERIFY => 4900 Other income (account checks)
 			$fileId = (int) $this->db->last_insert_id($p.'onboarding_stmt_file');
 		}
 		$seen = array();
+		$taken = array();
 		foreach ($rows as $r) {
-			$key = $accountId.'|'.$r['date'].'|'.number_format($r['amount'], 2, '.', '').'|'.$r['ref'].'|'.$r['label'];
+			// The id as the file wrote it (quotes and all), so a statement stored before
+			// cleanRef() existed, uploaded again, is still recognised line by line.
+			$key = $accountId.'|'.$r['date'].'|'.number_format($r['amount'], 2, '.', '').'|'.(isset($r['hashref']) ? $r['hashref'] : $r['ref']).'|'.$r['label'];
 			$seen[$key] = isset($seen[$key]) ? $seen[$key] + 1 : 1;
 			$hash = sha1($key.'|'.$seen[$key]);
-			// Already read from Venmo's emails (same Venmo id and amount): only its fee is new.
+			// Already read from Venmo's emails (same Venmo id and amount; a transfer to the bank,
+			// which Venmo's email gives another id, by amount and date): only a fee is new.
 			$known = $file['source'] != 'venmo' && $r['ref'] !== '' ? $this->fromVenmoEmail($accountId, $r['ref'], $r['amount']) : 0;
+			if (!$known && $file['source'] != 'venmo' && $r['amount'] < 0 && stripos($r['label'], self::VENMO_TRANSFER) !== false) {
+				$known = $this->venmoTransfer($accountId, $r['date'], $r['amount'], true, $taken);
+			}
 			if ($known) {
-				if ($r['fee'] != 0.0) {
-					$this->insertRow($accountId, $fileId, $r['date'], $r['fee'], null, 'Fee: '.$r['label'], $r['ref'], 'fee', $known, sha1($key.'|'.$seen[$key].'|fee'));
+				$taken[] = $known;
+				// The emails' line has the fee worked out from Venmo's formula: the statement's fee
+				// is the real one, and only a difference is kept (none when the formula was right).
+				$had = $this->feeOf($known);
+				$diff = round($r['fee'] - ($had === null ? 0.0 : $had), 2);
+				if (abs($diff) >= 0.005) {
+					$this->insertRow($accountId, $fileId, $r['date'], $diff, null, ($had === null ? 'Fee: ' : 'Fee: difference from the worked-out fee - ').$r['label'], $r['ref'], 'fee', $known, sha1($key.'|'.$seen[$key].'|fee'));
 				}
 				continue;
 			}
@@ -663,6 +695,43 @@ ACCTVERIFY => 4900 Other income (account checks)
 		$res = $this->db->query("SELECT s.rowid FROM ".$p."onboarding_stmt AS s INNER JOIN ".$p."onboarding_stmt_file AS f ON f.rowid = s.fk_file WHERE s.fk_account = ".((int) $accountId)." AND f.source = 'venmo' AND s.kind = 'main' AND s.ref = '".$this->db->escape($ref)."' AND ABS(s.amount - ".price2num(round($amount, 2)).") < 0.005 LIMIT 1");
 		$o = $res ? $this->db->fetch_object($res) : null;
 		return $o ? (int) $o->rowid : 0;
+	}
+
+	/**
+	 * A Venmo transfer to the bank kept already from the other side: Venmo's
+	 * statement and its transfer email give the same transfer different ids, so
+	 * it is found by amount, a date at most 3 days away, and its label.
+	 *
+	 * @param int $accountId Account
+	 * @param string $date Date
+	 * @param float $amount Amount (negative)
+	 * @param bool $fromEmail Look among the lines read from Venmo's emails, else among the others
+	 * @param int[] $skip Lines already taken
+	 * @return int The nearest such line, 0 when there is none
+	 */
+	public function venmoTransfer($accountId, $date, $amount, $fromEmail, $skip = array())
+	{
+		$p = $this->db->prefix();
+		$d = "'".$this->db->escape($date)."'";
+		$sql = "SELECT s.rowid FROM ".$p."onboarding_stmt AS s INNER JOIN ".$p."onboarding_stmt_file AS f ON f.rowid = s.fk_file";
+		$sql .= " WHERE s.fk_account = ".((int) $accountId)." AND f.source ".($fromEmail ? "=" : "<>")." 'venmo' AND s.kind = 'main'";
+		$sql .= " AND s.label LIKE '%".$this->db->escape(self::VENMO_TRANSFER)."%' AND ABS(s.amount - ".price2num(round($amount, 2)).") < 0.005";
+		$sql .= " AND ABS(DATEDIFF(s.dateo, ".$d.")) <= 3".($skip ? " AND s.rowid NOT IN (".implode(',', array_map('intval', $skip)).")" : '');
+		$sql .= " ORDER BY ABS(DATEDIFF(s.dateo, ".$d.")), s.rowid LIMIT 1";
+		$res = $this->db->query($sql);
+		$o = $res ? $this->db->fetch_object($res) : null;
+		return $o ? (int) $o->rowid : 0;
+	}
+
+	/**
+	 * @param int $lineId A main statement line
+	 * @return float|null The fee lines kept for it, added up; null when there are none
+	 */
+	private function feeOf($lineId)
+	{
+		$res = $this->db->query("SELECT COUNT(*) AS n, SUM(amount) AS total FROM ".$this->db->prefix()."onboarding_stmt WHERE fk_pair = ".((int) $lineId)." AND kind = 'fee'");
+		$o = $res ? $this->db->fetch_object($res) : null;
+		return $o && (int) $o->n > 0 ? round((float) $o->total, 2) : null;
 	}
 
 	/**

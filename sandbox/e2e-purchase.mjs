@@ -356,8 +356,22 @@ assert.ok(!(await zones()).some((z) => z.zone === 'General fund'), 'the General 
 step('roles follow the tag: move the Woodworking boss tag and the new person gets everything');
 const newlead = `nia-${ts}@example.test`; // not a superstring of the old boss's address: the mail search matches substrings
 sh('member', newlead, 'CGW-80', 'Nia', `NewLead${ts}`);
+// Filed while the old boss still holds the tag, and approved by the treasurer only.
+const r9 = await ask({ amount: 9, vendor: 'Lowes', description: 'Glue' });
+await receipt(r9);
+await finish(r9);
+assert.ok(await heard(leadEmail, `Please decide: ${r9.ref}`), 'the old boss is asked first');
+await press(r9.id, treasurer, 'approve');
 sh('untag', leadEmail, 'woodworking-boss');
 sh('tag', newlead, 'woodworking-boss');
+
+step('resend: a request filed before the boss changed goes to the new boss, not to who already approved');
+assert.match(sh('resend', String(r9.id)), /sent again to Nia NewLead\d+ \(Woodworking boss\)\.$/, 'only the new boss: the treasurer already approved');
+assert.ok(await heard(newlead, `Reminder, please decide: ${r9.ref}`), 'the new boss gets the links');
+assert.ok(!(await heard(treasurer, `Reminder, please decide: ${r9.ref}`)), 'the treasurer, who approved, is not asked again');
+assert.ok(!(await heard(leadEmail, `Reminder, please decide: ${r9.ref}`)), 'nor the old boss');
+assert.match(await press(r9.id, newlead, 'approve'), /fully approved/, 'the new boss\'s link completes it');
+assert.match(sh('resend', String(r9.id)), /^Error: only a request waiting for approval/, 'an approved request is not sent again');
 const oldBoss = await ask({ email: leadEmail, pin: '41', zone: 'Woodworking' });
 assert.equal(oldBoss.error, 'notallowed', 'the old boss can no longer file');
 assert.deepEqual(oldBoss.allowed, [], 'for any zone');

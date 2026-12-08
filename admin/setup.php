@@ -153,6 +153,7 @@ $sections = array(
 	'Venmo emails' => array(
 		'ONBOARDING_VENMO_SECRET' => array('Venmo email script secret', 'secret', 'Venmo has no API, so a Google Apps Script in the mailbox that gets Venmo\'s emails (google/venmo-email.gs in this module; see the README, Venmo emails) reads only Venmo\'s payment emails for the organization\'s Venmo profile and reports the payments here every hour, as Venmo statement lines. A long random string (at least 20 characters), the same as the script\'s DOLIBARR_SECRET property. Empty: reports are refused. The script\'s DOLIBARR_URL is '.OnboardingService::publicUrl('venmo.php').' . '.(($vl = OnboardingVenmo::last()) ? 'Last report '.dol_print_date($vl['t'], 'dayhour').': '.$vl['result'] : 'No report yet.')),
 		'ONBOARDING_VENMO_ACCOUNT' => array('Venmo account', 'text', 'The Dolibarr bank account (ref or label) the payments go on. Default VENMO.'),
+		'ONBOARDING_VENMO_FEE' => array('Venmo fee on a payment received', 'text', 'Venmo\'s emails don\'t show its fee, so it is worked out: this percent plus this fixed amount, rounded down to the cent. Default 1.9% + 0.10 (a business profile). 0 for none. The year\'s statement upload checks it: a fee that differs adds only the difference.'),
 	),
 	'Reconciling' => array(
 		'ONBOARDING_RECONCILE_DAYS' => array('Days apart a statement line and its entry may be', 'text', 'Default 5. Reconcile bank accounts matches a statement line to the Dolibarr entry with the same amount at most this many days away (banks post a day or two after PayPal or Givebutter send).'),
