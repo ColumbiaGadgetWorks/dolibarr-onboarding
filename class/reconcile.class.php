@@ -616,7 +616,7 @@ ACCTVERIFY => 4900 Other income (account checks)
 				$this->db->query("UPDATE ".$p."onboarding_stmt_file SET datec = '".$this->db->idate(OnboardingService::now())."', begin_balance = ".($begin !== null ? price2num($begin) : 'NULL').", begin_date = ".($beginDate ? "'".$beginDate."'" : 'NULL').", end_balance = ".($end !== null ? price2num($end) : 'NULL').", end_date = ".($endDate ? "'".$endDate."'" : 'NULL')." WHERE rowid = ".$fileId);
 			}
 		}
-		if ($file['source'] == 'api' || $file['source'] == 'plaid') {
+		if (in_array($file['source'], array('api', 'plaid', 'venmo'), true)) {
 			$res = $this->db->query("SELECT rowid, date_from, date_to FROM ".$p."onboarding_stmt_file WHERE fk_account = ".((int) $accountId)." AND source = '".$this->db->escape($file['source'])."'");
 			$o = $res ? $this->db->fetch_object($res) : null;
 			if ($o) {
@@ -635,12 +635,34 @@ ACCTVERIFY => 4900 Other income (account checks)
 			$key = $accountId.'|'.$r['date'].'|'.number_format($r['amount'], 2, '.', '').'|'.$r['ref'].'|'.$r['label'];
 			$seen[$key] = isset($seen[$key]) ? $seen[$key] + 1 : 1;
 			$hash = sha1($key.'|'.$seen[$key]);
+			// Already read from Venmo's emails (same Venmo id and amount): only its fee is new.
+			$known = $file['source'] != 'venmo' && $r['ref'] !== '' ? $this->fromVenmoEmail($accountId, $r['ref'], $r['amount']) : 0;
+			if ($known) {
+				if ($r['fee'] != 0.0) {
+					$this->insertRow($accountId, $fileId, $r['date'], $r['fee'], null, 'Fee: '.$r['label'], $r['ref'], 'fee', $known, sha1($key.'|'.$seen[$key].'|fee'));
+				}
+				continue;
+			}
 			$main = $this->insertRow($accountId, $fileId, $r['date'], $r['amount'], $r['alts'] ? $r['alts'][0] : null, $r['label'], $r['ref'], 'main', 0, $hash);
 			if ($main && $r['fee'] != 0.0) {
 				$this->insertRow($accountId, $fileId, $r['date'], $r['fee'], null, 'Fee: '.$r['label'], $r['ref'], 'fee', $main, sha1($key.'|'.$seen[$key].'|fee'));
 			}
 		}
 		return $fileId;
+	}
+
+	/**
+	 * @param int $accountId Account
+	 * @param string $ref Venmo's transaction id
+	 * @param float $amount Amount
+	 * @return int The statement line read from Venmo's emails for it, 0 when there is none
+	 */
+	private function fromVenmoEmail($accountId, $ref, $amount)
+	{
+		$p = $this->db->prefix();
+		$res = $this->db->query("SELECT s.rowid FROM ".$p."onboarding_stmt AS s INNER JOIN ".$p."onboarding_stmt_file AS f ON f.rowid = s.fk_file WHERE s.fk_account = ".((int) $accountId)." AND f.source = 'venmo' AND s.kind = 'main' AND s.ref = '".$this->db->escape($ref)."' AND ABS(s.amount - ".price2num(round($amount, 2)).") < 0.005 LIMIT 1");
+		$o = $res ? $this->db->fetch_object($res) : null;
+		return $o ? (int) $o->rowid : 0;
 	}
 
 	/**

@@ -642,6 +642,8 @@ bank accounts** does the matching:
 - **PayPal** is read from PayPal through the PayPal sync's connection, from the oldest
   unreconciled entry on, by the button and by the daily job. The account's ref must be
   `PAYPAL`.
+- **Venmo** is read from Venmo's payment emails every hour, once the Venmo email script is
+  set up (Venmo emails, below). The monthly statement CSV is still uploaded, as the check.
 - **Every other account**: upload the monthly statement PDF, or the transactions as
   downloaded from online banking, CSV, Excel, OFX or QFX (Central Bank's Activity export, the US Bank card's download, Givebutter's
   Transactions and Payouts exports, Venmo's statement CSV). Lines above the column names are
@@ -739,11 +741,68 @@ production, and each hourly read would fail until it is gone). Then put the prod
 on the setup page, set the environment to `production`, and connect each real bank. Banks that
 log in on their own site (US Bank) also need CGW's company profile and the OAuth registration
 finished in the Plaid dashboard, which can take Plaid a few days per bank. Plaid covers banks
-and cards, not Venmo or PayPal: PayPal has its own sync (above), Venmo its statement CSV.
+and cards, not Venmo or PayPal: PayPal has its own sync (above), Venmo its payment emails
+(below) and statement CSV.
 
 Every Plaid call is logged with Plaid's `request_id`, and every Link session with its
 `link_session_id` (Dolibarr's log, and the message when Plaid's window fails): give these to
 Plaid's support when asking about a connection.
+
+## Venmo emails
+
+Venmo has no API, but it emails every payment. A Google Apps Script in the mailbox that gets
+those emails reads Venmo's payment emails for the organization's Venmo profile every hour and
+reports the payments to Dolibarr, which puts them on the Venmo account as statement lines:
+matched to entries, entered by the rules (sodas), or left for a person, as with an upload.
+
+- **What the script reads and sends.** It only lists mail from venmo@venmo.com that names the
+  organization's handle (`@columbiagadgetworks`), and only uses an email Gmail confirmed came
+  from Venmo (DMARC or DKIM) that says "Sent to" or "Sent from" that handle. Personal Venmo
+  payments in the same mailbox name the person's own handle and are never sent. From each
+  payment it sends the Venmo transaction id, date, amount, in or out, the other person's name
+  and the note. Its Google permission is read-only mail (`gmail.readonly`), plus calling Dolibarr
+  and running on a timer. Google's permission covers the whole mailbox; the code is what keeps
+  it to Venmo's emails, and it is short enough to read (`google/venmo-email.gs`).
+- **What it leaves out.** Payments from the organization's profile paid with a card or bank
+  (they are not in the Venmo balance), pending ones, and Venmo's fees, which its emails do not
+  show. Emails from the handle it cannot read are counted in the report.
+- **Signed reports.** Each report is signed (HMAC-SHA256 of the time and body) with the secret
+  on the setup page and must be at most 15 minutes old; anything else is refused. A payment
+  already kept (by its Venmo id) is never kept twice.
+- **The monthly statement is still uploaded** (Reconcile bank accounts, the Venmo account).
+  A line the emails already gave (same Venmo id and amount) is not kept again; only its fee is
+  added, which the `Fee:` rule enters. Lines the emails missed come in as usual.
+- **Silence is noticed.** The script reports every hour, payments or not. Two days without a
+  report: an alert, and Needs attention shows it.
+- With the emails on, Venmo sodas no longer need typing in by the month: the soda rule enters
+  each one as it arrives. Keep typing them by the month and they are matched as before, as long
+  as the month's total is in Dolibarr before its sodas arrive; otherwise the rule enters them
+  first and the typed total shows up as unmatched.
+
+**Setting it up**
+
+1. In Dolibarr, setup page, **Venmo emails**: type a long random string as the secret (for
+   example from `[guid]::NewGuid()` twice in PowerShell, dashes removed) and Save. The page
+   then shows the address for the script. It is on This Dolibarr's public address, which only
+   lets `/custom/onboarding/public/` through. The Venmo account is the one with ref `VENMO`
+   unless set there.
+2. At [script.google.com](https://script.google.com), signed in to the Google account that
+   gets Venmo's emails: **New project**, named Venmo to Dolibarr. Replace `Code.gs` with
+   `google/venmo-email.gs`.
+3. **Project Settings** (gear): tick **Show "appsscript.json" manifest file in editor**. In the
+   editor, replace `appsscript.json` with `google/venmo-email.appsscript.json` (it turns on the
+   Gmail service and asks for read-only mail).
+4. **Project Settings, Script properties**: `DOLIBARR_URL` = the address from step 1,
+   `DOLIBARR_SECRET` = the secret from step 1. `VENMO_HANDLE` only if the handle is not
+   `columbiagadgetworks`.
+5. In the editor, pick **setup** and **Run**; allow what Google asks. It makes the hourly timer
+   and sends the first report; the setup page shows it under Venmo emails.
+6. Optional: pick **venmoBackfill** and Run to send the last 60 days (`BACKFILL_DAYS` to change).
+
+The script's **Executions** list shows each run. When a run fails Google emails the account
+owner; "Dolibarr did not take the report: HTTP 403" with a Cloudflare page means Cloudflare's bot
+protection stopped it: allow `/custom/onboarding/public/venmo.php` in a Cloudflare WAF skip rule.
+After changing the script's code nothing else is needed (it is not a web app).
 
 ## Security and records
 
