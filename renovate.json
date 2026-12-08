@@ -12,12 +12,37 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) packageName=(?<packageName>\\S+) currentValue=(?<currentValue>\\S+)\\s+WEBSITE_PIN: (?<currentDigest>[0-9a-f]{40})"
       ]
+    },
+    {
+      "description": "The Dolibarr image the TrueNAS dolibarr app runs (.github/scan-images.txt): a PR for each new release, merged by hand once the NAS app runs it",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/scan-images\\.txt$/"],
+      "matchStrings": [
+        "(?:^|\\n)(?<depName>[a-z0-9][a-z0-9._/-]*):(?<currentValue>[A-Za-z0-9][A-Za-z0-9._-]*)"
+      ],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
     {
       "matchDepNames": ["website"],
       "commitMessageTopic": "the website commit used by the stack test"
+    },
+    {
+      "description": "mariadb:11.4 in the scan list: the NAS's weekly update pulls its rebuilds, and moving to another MariaDB series is planned by hand",
+      "matchFileNames": [".github/scan-images.txt"],
+      "matchDepNames": ["mariadb"],
+      "enabled": false
+    },
+    {
+      "description": "A new Dolibarr release: the PR is the reminder to update the TrueNAS app (policy section 4: critical and high within 14 days), so it is never merged automatically",
+      "matchFileNames": [".github/scan-images.txt"],
+      "matchDepNames": ["dolibarr/dolibarr"],
+      "automerge": false,
+      "commitMessageTopic": "the Dolibarr image the TrueNAS runs",
+      "prBodyNotes": [
+        "**Update the TrueNAS before merging.** Dolibarr is down for a minute or two while it redeploys.\n\n1. Take a Dolibarr database dump. Keep the rollback snapshots.\n2. In the TrueNAS `dolibarr` app, set the image of both the `dolibarr` and `cron` services to `dolibarr/dolibarr:{{{newValue}}}`, then redeploy. Don't set `DOLI_INSTANCE_UNIQUE_ID`.\n3. Sign in to Dolibarr. Check that it shows {{{newValue}}} and that the database upgrade ran, then press **Update module** for Onboarding.\n4. Merge this PR, so the monthly security scan checks the image that runs."
+      ]
     }
   ]
 }
