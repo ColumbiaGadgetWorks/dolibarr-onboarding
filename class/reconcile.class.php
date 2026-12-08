@@ -1301,7 +1301,7 @@ ACCTVERIFY => 4900 Other income (account checks)
 		$pv->datev = $t;
 		$pv->sens = (float) $row->amount > 0 ? 1 : 0;
 		$pv->amount = abs((float) $row->amount);
-		$pv->type_payment = dol_getIdFromCode($this->db, $acc->type == Account::TYPE_CASH ? 'LIQ' : 'VIR', 'c_paiement', 'code', 'id', 1);
+		$pv->type_payment = dol_getIdFromCode($this->db, $this->entryType($acc), 'c_paiement', 'code', 'id', 1);
 		$pv->label = dol_trunc(trim((string) $row->label) !== '' ? (string) $row->label : $r['name'], 250, 'right', 'UTF-8', 1);
 		$pv->accountancy_code = $r['code'];
 		$pv->note = 'Entered by the reconciling rule "'.$r['text'].'"';
@@ -1498,6 +1498,26 @@ ACCTVERIFY => 4900 Other income (account checks)
 		$this->db->query("DELETE FROM ".$p."onboarding_stmt WHERE fk_file = ".((int) $fileId));
 		$this->db->query("DELETE FROM ".$p."onboarding_stmt_file WHERE rowid = ".((int) $fileId));
 		return 'Upload undone: '.$n.' entries are unreconciled again. Upload the file again to match it afresh.';
+	}
+
+	/**
+	 * The payment type of an entry a statement line makes: cash on the cash
+	 * account, Credit card on a card account (Plaid says it is a credit account,
+	 * or its name or ref says card, MasterCard, Visa or Amex), else Bank transfer.
+	 *
+	 * @param Account $acc Account
+	 * @return string Payment type code
+	 */
+	private function entryType($acc)
+	{
+		if ($acc->type == Account::TYPE_CASH) {
+			return 'LIQ';
+		}
+		$res = $this->db->query("SELECT rowid FROM ".$this->db->prefix()."onboarding_plaid_account WHERE fk_bank_account = ".((int) $acc->id)." AND type = 'credit' LIMIT 1");
+		if (($res && $this->db->fetch_object($res)) || preg_match('/card|visa|amex/i', $acc->label.' '.$acc->ref)) {
+			return 'CB';
+		}
+		return 'VIR';
 	}
 
 	/**
@@ -1851,7 +1871,7 @@ ACCTVERIFY => 4900 Other income (account checks)
 				return 'Error: the account is gone.';
 			}
 			$label = trim((string) $row->label) !== '' ? (string) $row->label : 'From the statement';
-			$line = $acc->addline(strtotime($d.' 12:00:00'), $acc->type == Account::TYPE_CASH ? 'LIQ' : 'VIR', dol_trunc($label, 250, 'right', 'UTF-8', 1), (float) $row->amount, '', 0, $user);
+			$line = $acc->addline(strtotime($d.' 12:00:00'), $this->entryType($acc), dol_trunc($label, 250, 'right', 'UTF-8', 1), (float) $row->amount, '', 0, $user);
 			if ($line <= 0) {
 				return 'Error: the entry could not be made: '.$acc->error;
 			}
