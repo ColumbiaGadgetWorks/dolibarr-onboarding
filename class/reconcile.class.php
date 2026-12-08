@@ -441,6 +441,24 @@ ACCTVERIFY => 4900 Other income (account checks)
 	}
 
 	/**
+	 * A transaction id as the bank means it. Venmo's CSV wraps its long ids in an
+	 * extra pair of quotes ("4715..." inside the cell) so spreadsheets keep every
+	 * digit, and Excel exports write ="4715...". Either way the id is the digits:
+	 * kept with the quotes, it never matches the same payment from a Venmo email.
+	 *
+	 * @param mixed $s Cell
+	 * @return string
+	 */
+	public static function cleanRef($s)
+	{
+		$s = trim((string) $s);
+		if (preg_match('/^=?"(.*)"$/s', $s, $m) || preg_match("/^'(.*)'$/s", $s, $m)) {
+			$s = trim($m[1]);
+		}
+		return $s;
+	}
+
+	/**
 	 * @param array<int,array<int,mixed>> $table Rows of cells
 	 * @return array<int,array>
 	 */
@@ -554,7 +572,7 @@ ACCTVERIFY => 4900 Other income (account checks)
 				}
 			}
 			$bal = self::amount($cell($row, 'balance'));
-			$out[] = array('date' => $d, 'amount' => (float) $a, 'fee' => $fee, 'alts' => $alts, 'label' => dol_trunc(implode(' - ', $labels), 250, 'right', 'UTF-8', 1), 'ref' => dol_trunc(trim((string) $cell($row, 'ref')), 60, 'right', 'UTF-8', 1), 'balance' => $bal);
+			$out[] = array('date' => $d, 'amount' => (float) $a, 'fee' => $fee, 'alts' => $alts, 'label' => dol_trunc(implode(' - ', $labels), 250, 'right', 'UTF-8', 1), 'ref' => dol_trunc(self::cleanRef($cell($row, 'ref')), 60, 'right', 'UTF-8', 1), 'hashref' => dol_trunc(trim((string) $cell($row, 'ref')), 60, 'right', 'UTF-8', 1), 'balance' => $bal);
 		}
 		return $out;
 	}
@@ -632,7 +650,9 @@ ACCTVERIFY => 4900 Other income (account checks)
 		}
 		$seen = array();
 		foreach ($rows as $r) {
-			$key = $accountId.'|'.$r['date'].'|'.number_format($r['amount'], 2, '.', '').'|'.$r['ref'].'|'.$r['label'];
+			// The id as the file wrote it (quotes and all), so a statement stored before
+			// cleanRef() existed, uploaded again, is still recognised line by line.
+			$key = $accountId.'|'.$r['date'].'|'.number_format($r['amount'], 2, '.', '').'|'.(isset($r['hashref']) ? $r['hashref'] : $r['ref']).'|'.$r['label'];
 			$seen[$key] = isset($seen[$key]) ? $seen[$key] + 1 : 1;
 			$hash = sha1($key.'|'.$seen[$key]);
 			// Already read from Venmo's emails (same Venmo id and amount): only its fee is new.
