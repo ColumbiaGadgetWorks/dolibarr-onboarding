@@ -50,8 +50,12 @@ class OnboardingPurchase
 	const ROLE_TREASURER = 'treasurer';
 	const BOARD_ROLES = array('president', 'vice-president', 'secretary', 'treasurer', 'director');
 	const ROLES_PARENT = 'Roles';
+	/** Sends Venmo reimbursements from the organization's Venmo account. */
+	const ROLE_VENMO = 'venmo-account-holder';
 	/** Roles that are not board seats. */
-	const OTHER_ROLES = array('security');
+	const OTHER_ROLES = array('security', 'venmo-account-holder');
+	/** Days the Venmo account holder has to send a reimbursement (the task's due date). */
+	const VENMO_DAYS = 3;
 
 	/** @var DoliDB */
 	public $db;
@@ -181,6 +185,14 @@ class OnboardingPurchase
 	}
 
 	/**
+	 * @return object[] Whoever holds the Venmo account holder role (normally one)
+	 */
+	public function venmoHolders()
+	{
+		return $this->roleMembers(array(self::ROLE_VENMO));
+	}
+
+	/**
 	 * @param string $zone Zone
 	 * @return object[] Its bosses
 	 */
@@ -259,6 +271,7 @@ class OnboardingPurchase
 			'treasurer' => 'Files for any zone or the General fund. Approves every request, then orders it or pays the member back. Gets the yearly tax filing emails.',
 			'director' => 'Files for any zone or the General fund. Approves in place of the treasurer or the president when they file.',
 			'security' => 'The security owner: warned before a Dolibarr login is disabled, and sent the list of other accounts to remove the person from. Nobody tagged: the secretary.',
+			'venmo-account-holder' => 'Holds the organization\'s Venmo account. When a reimbursement by Venmo is approved, gets a task and an email saying whom to pay, how much and their Venmo handle. Their member card needs a Dolibarr login for the task. Nobody tagged: an alert, and the treasurer pays as before.',
 		);
 		$roles = array();
 		foreach (array_merge(self::BOARD_ROLES, self::OTHER_ROLES) as $r) {
@@ -1086,6 +1099,53 @@ class OnboardingPurchase
 		return in_array($action, array('approve', 'reject', 'view'), true) && hash_equals($this->sign($id, $email, $action, $n), (string) $key);
 	}
 
+	/**
+	 * A token for the approve or reject form, carrying the time the page was shown.
+	 * The button only counts with it, so posting the link blindly decides nothing.
+	 *
+	 * @param int $id Request
+	 * @param string $email Approver
+	 * @param string $action approve or reject
+	 * @param int $at When the page was shown (now when 0)
+	 * @return string time.signature
+	 */
+	public function formToken($id, $email, $action, $at = 0)
+	{
+		$at = $at > 0 ? (int) $at : OnboardingService::now();
+		return $at.'.'.substr(hash_hmac('sha256', 'purchase-form:'.((int) $id).':'.OnboardingService::cleanEmail($email).':'.$action.':'.$at, $this->secret()), 0, 32);
+	}
+
+	/**
+	 * Mail scanners that press buttons do it the moment the page loads; a person reads
+	 * first. A press sooner than this after the page was shown is not counted.
+	 *
+	 * @return int Seconds
+	 */
+	public static function minFormSeconds()
+	{
+		return max(0, getDolGlobalInt('ONBOARDING_PURCHASE_MIN_SECONDS', 2));
+	}
+
+	/**
+	 * @param int $id Request
+	 * @param string $email Approver
+	 * @param string $action approve or reject
+	 * @param string $token From the form
+	 * @return string ok; missing (no token, a changed one or one over a week old); fast (pressed too soon)
+	 */
+	public function checkFormToken($id, $email, $action, $token)
+	{
+		$parts = explode('.', (string) $token);
+		if (count($parts) != 2 || !ctype_digit($parts[0]) || !hash_equals($this->formToken($id, $email, $action, (int) $parts[0]), (string) $token)) {
+			return 'missing';
+		}
+		$age = OnboardingService::now() - (int) $parts[0];
+		if ($age < 0 || $age > 7 * 86400) {
+			return 'missing';
+		}
+		return $age < self::minFormSeconds() ? 'fast' : 'ok';
+	}
+
 	// ---------------------------------------------------------------- deciding
 
 	/**
@@ -1099,6 +1159,41 @@ class OnboardingPurchase
 	}
 
 	/**
+	 * @param object $row Request
+	 * @param string $email Approver
+	 * @return array{email:string,name:string,role:string,at:int}|null Their approval, if they gave one
+	 */
+	public function approvalBy($row, $email)
+	{
+		$email = OnboardingService::cleanEmail($email);
+		foreach ($this->approvalsOf($row) as $a) {
+			if (isset($a['email']) && $a['email'] === $email) {
+				return $a;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Change a request only if it is still pending and nobody else changed it since it
+	 * was read, so two presses at once (a double tap, a page reloaded mid-way, a link
+	 * pressed in the email and on Discord) cannot both count.
+	 *
+	 * @param object $row Request as read
+	 * @param array<string,mixed> $fields Column => value
+	 * @return bool This change won
+	 */
+	private function saveIfUnchanged($row, $fields)
+	{
+		$set = array();
+		foreach ($fields as $k => $v) {
+			$set[] = $k.' = '.($v === null ? 'NULL' : (is_int($v) || is_float($v) ? price2num($v) : "'".$this->db->escape((string) $v)."'"));
+		}
+		$res = $this->db->query("UPDATE ".$this->db->prefix()."onboarding_purchase SET ".implode(', ', $set)." WHERE rowid = ".((int) $row->rowid)." AND status = 'pending' AND COALESCE(approvals, '') = '".$this->db->escape((string) $row->approvals)."'");
+		return $res && $this->db->affected_rows($res) > 0;
+	}
+
+	/**
 	 * Record an approval or a rejection from one approver. The link was verified by the caller.
 	 *
 	 * @param int $id Request
@@ -1109,8 +1204,30 @@ class OnboardingPurchase
 	 */
 	public function decide($id, $email, $action, $reason = '')
 	{
-		$row = $this->fetch($id);
 		$email = OnboardingService::cleanEmail($email);
+		// Another approval landing between reading and saving makes the save miss; read again.
+		for ($try = 0; $try < 3; $try++) {
+			$result = $this->decideOnce($id, $email, $action, $reason);
+			if ($result != 'retry') {
+				return $result;
+			}
+		}
+		return 'closed';
+	}
+
+	/**
+	 * @param int $id Request
+	 * @param string $email Approver, clean
+	 * @param string $action approve or reject
+	 * @param string $reason For a rejection
+	 * @return string As decide(), or retry when someone else changed it first
+	 */
+	private function decideOnce($id, $email, $action, $reason)
+	{
+		$row = $this->fetch($id);
+		if ($row && $action != 'reject' && $this->approvalBy($row, $email)) {
+			return 'already';
+		}
 		if (!$row || $row->status != 'pending') {
 			return 'closed';
 		}
@@ -1127,21 +1244,20 @@ class OnboardingPurchase
 		$who = $member ? trim($member->firstname.' '.$member->lastname) : 'the member';
 		if ($action == 'reject') {
 			$reason = trim(dol_trunc((string) $reason, 1000, 'right', 'UTF-8', 1));
-			$this->save($row->rowid, array('status' => 'rejected', 'decided_note' => dol_trunc('Rejected by '.$mine['name'].($reason !== '' ? ': '.$reason : ''), 250, 'right', 'UTF-8', 1)));
+			if (!$this->saveIfUnchanged($row, array('status' => 'rejected', 'decided_by' => $email, 'decided_note' => dol_trunc('Rejected by '.$mine['name'].($reason !== '' ? ': '.$reason : ''), 250, 'right', 'UTF-8', 1)))) {
+				return 'retry';
+			}
 			$this->svc->mail($member ? $member->email : '', $row->ref.': not approved', "Hi,\n\nYour request ".$row->ref." for ".self::money($row->amount)." from the ".$row->zone." budget was not approved by ".$mine['name'].".\n\n".($reason !== '' ? "Why: ".$reason."\n\nAsk ".$mine['name']." or the treasurer if you have questions or want to try again." : "Ask ".$mine['name']." or the treasurer if you would like to know why or want to try again."));
 			$discord = new OnboardingDiscord($this->db, $this->svc);
 			$discord->close('purchase', (int) $row->rowid, 'Rejected by '.$mine['name'].($reason !== '' ? ': '.dol_trunc($reason, 200, 'right', 'UTF-8', 1) : '.'));
 			return 'rejected';
 		}
 		$approvals = $this->approvalsOf($row);
-		foreach ($approvals as $a) {
-			if ($a['email'] === $email) {
-				return 'already';
-			}
-		}
 		$approvals[] = array('email' => $email, 'name' => $mine['name'], 'role' => $mine['role'], 'seats' => $mine['seats'], 'at' => OnboardingService::now());
 		$done = self::enough($this->needs($row), $approvals);
-		$this->save($row->rowid, array('approvals' => json_encode($approvals), 'status' => $done ? 'approved' : 'pending'));
+		if (!$this->saveIfUnchanged($row, array('approvals' => json_encode($approvals), 'status' => $done ? 'approved' : 'pending', 'decided_by' => $done ? $email : null))) {
+			return 'retry';
+		}
 		$discord = new OnboardingDiscord($this->db, $this->svc);
 		if ($done) {
 			$discord->close('purchase', (int) $row->rowid, 'Approved; the last approval came from '.$mine['name'].'. The treasurer has it now.');
@@ -1149,6 +1265,7 @@ class OnboardingPurchase
 			$discord->close('purchase', (int) $row->rowid, 'You approved it. Waiting for the other approvals (it needs '.$this->needsText($row).' in all).', $email);
 		}
 		if ($done) {
+			$venmo = $row->kind == 'reimburse' && $row->pay_method == 'venmo' ? $this->venmoTask($row, $who) : '';
 			$this->svc->mail($member ? $member->email : '', $row->ref.': approved', "Good news. Your request ".$row->ref." for ".self::money($row->amount)." from the ".$row->zone." budget was approved. ".($row->kind == 'purchase' ? "The treasurer will order it." : "The treasurer will pay you back by ".(isset(self::PAY_METHODS[$row->pay_method]) ? self::PAY_METHODS[$row->pay_method] : 'the method you chose').'.'));
 			foreach ($this->treasurers() as $tmail) {
 				$body = "Request ".$row->ref." from ".$who.": ".self::money($row->amount)." from the ".$row->zone." budget is approved.\nWhat and why: ".$row->description."\n\n";
@@ -1160,11 +1277,187 @@ class OnboardingPurchase
 						$body .= $this->link($row->rowid, $tmail, 'view', $i + 1)."\n";
 					}
 					$body .= "\nPay ".$who." back by ".(isset(self::PAY_METHODS[$row->pay_method]) ? self::PAY_METHODS[$row->pay_method] : $row->pay_method)." ".$row->pay_handle.", then press Mark reimbursed on the Purchase requests page in Dolibarr.";
+					if ($venmo !== '') {
+						$body .= "\n\n".$venmo;
+					}
 				}
 				$this->svc->mail($tmail, $row->ref.' is approved, ready to '.($row->kind == 'purchase' ? 'order' : 'reimburse'), $body);
 			}
 		}
 		return $done ? 'approved' : 'done';
+	}
+
+	// ---------------------------------------------------------------- the Venmo account holder
+
+	/**
+	 * @param string $handle What the member typed
+	 * @return string Their Venmo handle with its @, or what they typed when it is not a plain username
+	 */
+	public static function venmoHandle($handle)
+	{
+		$handle = trim((string) $handle);
+		return preg_match('/^@?[A-Za-z0-9_-]{2,30}$/', $handle) ? '@'.ltrim($handle, '@') : $handle;
+	}
+
+	/**
+	 * @param object $m Member row from roleMembers
+	 * @return int The member's active Dolibarr login, by its link to the member card or else by email; 0 for none
+	 */
+	private function userOfMember($m)
+	{
+		$p = $this->db->prefix();
+		$res = $this->db->query("SELECT rowid FROM ".$p."user WHERE statut = 1 AND fk_member = ".((int) $m->rowid)." ORDER BY rowid LIMIT 1");
+		$o = $res ? $this->db->fetch_object($res) : null;
+		if (!$o && OnboardingService::cleanEmail($m->email) !== '') {
+			$res = $this->db->query("SELECT rowid FROM ".$p."user WHERE statut = 1 AND LOWER(email) = '".$this->db->escape(OnboardingService::cleanEmail($m->email))."' ORDER BY rowid LIMIT 1");
+			$o = $res ? $this->db->fetch_object($res) : null;
+		}
+		return $o ? (int) $o->rowid : 0;
+	}
+
+	/**
+	 * The project the Venmo tasks go in, made the first time. Not public: only the people
+	 * on it (and admins) see who was paid what.
+	 *
+	 * @param int $userId Venmo account holder's login, put on the project
+	 * @return int Project, 0 when it cannot be made
+	 */
+	private function venmoProject($userId)
+	{
+		global $conf;
+		if (!isModEnabled('project')) {
+			return 0;
+		}
+		require_once DOL_DOCUMENT_ROOT.'/projet/class/project.class.php';
+		$actor = $this->svc->actor();
+		$project = new Project($this->db);
+		$id = getDolGlobalInt('ONBOARDING_VENMO_PROJECT');
+		if ($id <= 0 || $project->fetch($id) <= 0 || (int) $project->status == Project::STATUS_CLOSED) {
+			$project = new Project($this->db);
+			$project->ref = 'VENMO-'.dol_print_date(OnboardingService::now(), '%Y%m%d%H%M%S');
+			$project->title = 'Venmo reimbursements';
+			$project->description = 'One task for each approved reimbursement paid by Venmo, for the Venmo account holder. Made by the onboarding module.';
+			$project->socid = 0;
+			$project->public = 0;
+			$project->date_start = OnboardingService::now();
+			$id = $project->create($actor);
+			if ($id <= 0) {
+				dol_syslog('Onboarding: could not create the Venmo project: '.$project->error, LOG_ERR);
+				return 0;
+			}
+			$project->setValid($actor);
+			require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
+			dolibarr_set_const($this->db, 'ONBOARDING_VENMO_PROJECT', $id, 'chaine', 0, 'Project holding the Venmo account holder\'s tasks', $conf->entity);
+		}
+		if ($userId > 0) {
+			$on = false;
+			foreach ((array) $project->liste_contact(-1, 'internal') as $c) {
+				$on = $on || (int) $c['id'] == $userId;
+			}
+			if (!$on) {
+				$project->add_contact($userId, 'PROJECTCONTRIBUTOR', 'internal');
+			}
+		}
+		return (int) $id;
+	}
+
+	/**
+	 * An approved reimbursement by Venmo: a task and an email for the Venmo account holder
+	 * saying whom to pay, how much and their handle. Nobody holding the role, no login to
+	 * give the task to or no handle on the request: an alert, never a failed approval.
+	 *
+	 * @param object $row Request, as approved
+	 * @param string $who Member's name
+	 * @return string A line for the treasurer's email about who sends it
+	 */
+	public function venmoTask($row, $who)
+	{
+		$handle = self::venmoHandle($row->pay_handle);
+		$amount = self::money($row->amount);
+		$page = dol_buildpath('/onboarding/purchases.php', 2);
+		$holders = array();
+		foreach ($this->venmoHolders() as $m) {
+			if (OnboardingService::cleanEmail($m->email) !== '') {
+				$holders[] = $m;
+			}
+		}
+		$problems = array();
+		if (!$holders) {
+			$problems[] = 'Nobody holds the venmo-account-holder role (or the person holding it has no email), so no task was made. Tag the member who holds the Venmo account (Members, the member, Tags).';
+		}
+		if ($handle === '') {
+			$problems[] = 'The request has no Venmo handle. Ask '.$who.' for it.';
+		}
+		$taskId = 0;
+		$names = array();
+		if ($holders) {
+			$h = $holders[0];
+			$userId = $this->userOfMember($h);
+			$projectId = $this->venmoProject($userId);
+			if ($userId <= 0) {
+				$problems[] = trim($h->firstname.' '.$h->lastname).' holds the Venmo account holder role but has no Dolibarr login linked to their member card, so the task has nobody assigned. Link one (Users, the user, Linked member).';
+			}
+			if ($projectId > 0) {
+				require_once DOL_DOCUMENT_ROOT.'/projet/class/task.class.php';
+				$task = new Task($this->db);
+				$task->fk_project = $projectId;
+				$task->ref = 'VENMO-'.$row->ref;
+				$task->label = dol_trunc('Venmo '.$amount.' to '.$who.' '.($handle !== '' ? $handle : '(no handle)').' for '.$row->ref, 250, 'right', 'UTF-8', 1);
+				$task->description = 'Send '.$amount.' by Venmo to '.$who.($handle !== '' ? ', Venmo '.$handle : ' (no Venmo handle on the request: ask them)').".\nRequest ".$row->ref.' from the '.$row->zone.' budget: '.$row->description."\nThen press Mark reimbursed on ".$page.' (or tell the treasurer); that closes this task.';
+				$task->date_start = OnboardingService::now();
+				$task->date_end = OnboardingService::now() + self::VENMO_DAYS * 86400;
+				$task->progress = 0;
+				dol_include_once('/onboarding/class/migrate.class.php');
+				if (OnboardingMigrations::hasColumn($this->db, 'projet_task_extrafields', 'remind_every')) {
+					$task->array_options['options_remind_every'] = 2;
+				}
+				$taskId = $task->create($this->svc->actor());
+				if ($taskId > 0) {
+					if ($userId > 0) {
+						$task->add_contact($userId, 'TASKEXECUTIVE', 'internal');
+					}
+					$this->save($row->rowid, array('fk_task' => (int) $taskId));
+				} else {
+					dol_syslog('Onboarding: Venmo task for '.$row->ref.' failed: '.$task->error, LOG_ERR);
+					$problems[] = 'The task could not be made: '.$task->error;
+					$taskId = 0;
+				}
+			} else {
+				$problems[] = 'The Venmo reimbursements project could not be made (is the Projects module on?), so there is no task.';
+			}
+			foreach ($holders as $m) {
+				$names[] = trim($m->firstname.' '.$m->lastname);
+				$body = "Please send a Venmo reimbursement:\n\n";
+				$body .= "Pay: ".$who."\nAmount: ".$amount."\nVenmo: ".($handle !== '' ? $handle : '(none on the request; ask '.$who.')')."\nRequest: ".$row->ref.", from the ".$row->zone." budget\nWhat for: ".$row->description."\n\n";
+				$body .= "Put ".$row->ref." in the Venmo note. Then press Mark reimbursed for ".$row->ref." on the Purchase requests page, or tell the treasurer you sent it:\n".$page."\n";
+				if ($taskId > 0) {
+					dol_include_once('/onboarding/class/deadline.class.php');
+					$body .= "\nYour task: ".OnboardingDeadlines::cardUrl($taskId)."\n";
+				}
+				$this->svc->mail(OnboardingService::cleanEmail($m->email), 'Venmo '.$amount.' to '.$who.' ('.$row->ref.')', $body);
+			}
+		}
+		if ($problems) {
+			$this->svc->alert('venmo-'.$row->rowid, $row->ref.': Venmo reimbursement needs a hand', 'Request '.$row->ref.' ('.$amount.' to '.$who.($handle !== '' ? ', Venmo '.$handle : '').') is approved and is to be paid back by Venmo.'."\n\n".implode("\n", $problems)."\n\nThe treasurer was emailed as usual and can pay it: ".$page);
+		}
+		return $names ? 'The Venmo account holder ('.implode(', ', $names).') has a task to send it'.($taskId > 0 ? '' : ' (by email; the task could not be made)').'.' : 'Nobody holds the Venmo account holder role, so nobody else was asked to send it.';
+	}
+
+	/**
+	 * Close the Venmo task of a request that was paid or cancelled.
+	 *
+	 * @param object $row Request
+	 * @param User $user Who did it
+	 * @return void
+	 */
+	private function closeVenmoTask($row, $user)
+	{
+		if (empty($row->fk_task)) {
+			return;
+		}
+		dol_include_once('/onboarding/class/deadline.class.php');
+		$deadlines = new OnboardingDeadlines($this->db, $this->svc);
+		$deadlines->complete((int) $row->fk_task, (int) $user->id);
 	}
 
 	// ---------------------------------------------------------------- paying
@@ -1223,6 +1516,7 @@ class OnboardingPurchase
 			$this->training->post('zone', $row->zone, -abs($amount), 'spend', 0, $row->ref.' '.($row->vendor !== '' ? $row->vendor : 'purchase').($who !== '' ? ' ('.$who.')' : ''), 0, (int) $user->id);
 		}
 		$this->save($row->rowid, array('status' => 'paid', 'fk_bank_line' => (int) $line, 'paid_from' => $acc->label, 'paid_at' => $this->db->idate(OnboardingService::now()), 'fk_user_paid' => (int) $user->id));
+		$this->closeVenmoTask($row, $user);
 		if ($row->kind == 'purchase') {
 			$this->svc->mail($member ? $member->email : '', $row->ref.': ordered', "Your request ".$row->ref." has been ordered by the treasurer. It came to ".self::money($amount)." with tax, shipping and fees (estimated ".self::money($row->amount)."), which is what comes out of the ".$row->zone." budget. Thank you.");
 			return $row->ref.' marked ordered: '.self::money($amount).' (estimated '.self::money($row->amount).') out of '.$acc->label.' and the '.$row->zone.' budget.';
@@ -1287,6 +1581,7 @@ class OnboardingPurchase
 			return 'Error: only a request that has not been paid can be cancelled.';
 		}
 		$this->save($row->rowid, array('status' => 'cancelled', 'decided_note' => 'Cancelled by '.($user->login ? $user->login : 'staff')));
+		$this->closeVenmoTask($row, $user);
 		$discord = new OnboardingDiscord($this->db, $this->svc);
 		$discord->close('purchase', (int) $row->rowid, 'Withdrawn by '.($user->login ? $user->login : 'staff').'. Nothing to decide.');
 		return $row->ref.' cancelled. Its amount is available to the zone again.';

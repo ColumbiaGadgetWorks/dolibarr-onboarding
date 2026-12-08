@@ -1,7 +1,9 @@
 // End-to-end test of purchase requests against the sandbox stack, after e2e.mjs.
 // Plays the part of the website Worker: the zone budgets it shows, who may file, who
 // approves (the treasurer; over $100 the president; another zone's boss when filed for
-// their zone), a rejection with a reason, reimbursed and ordered, and the guessing limits.
+// their zone), a rejection with a reason, reimbursed and ordered, the guessing limits, the
+// decide page (only a real press counts, a double press still says "Approved"), and the
+// Venmo account holder's task for an approved Venmo reimbursement.
 //
 //   node e2e-purchase.mjs
 import { execFileSync } from 'node:child_process';
@@ -33,6 +35,7 @@ const sh = (...args) => tick('purchase', ...args).split('\n').pop();
 const show = (id) => JSON.parse(sh('show', String(id)));
 
 async function mailsTo(addr) {
+  // Mailpit's search wants one word; the "to:" match is a substring match.
   const r = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${addr}`)}`)).json();
   return (r.messages || []).map((m) => m.Subject);
 }
@@ -74,6 +77,8 @@ const dir2 = `director2-${ts}@example.test`;
 const IP = '198.51.100.7';
 
 step('setup: members, zone leads, approvers, a bank account');
+// A person reads before pressing; the tests press at once. The wait is tested on its own below.
+sh('const', 'ONBOARDING_PURCHASE_MIN_SECONDS', '0');
 sh('member', leadEmail, 'CGW-41', 'Lena', `Lead${ts}`);
 sh('member', pres, 'CGW-05', 'Pres', `Asker${ts}`);
 sh('member', lockee, 'CGW-52', 'Lock', `Ee${ts}`);
@@ -102,11 +107,18 @@ const ask = (over = {}) => api('purchase', {
 });
 const receipt = (r, data = png().toString('base64')) => api('purchasefile', { id: r.id, token: r.token, data });
 const finish = (r) => api('purchasefinish', { id: r.id, token: r.token });
+const linkOf = (id, email, action) => tick('purchase', 'link', String(id), email, action).split('\n').pop().replace(/^https?:\/\/[^/]+/, DOLI);
+const tokenOf = (html) => html.match(/name="t" value="([^"]+)"/)?.[1] || '';
+// Post the decide form: the link's fields, the page's token (if it had a form) and a reason.
+const post = (url, token, reason = '') => {
+  const [base, query] = url.split('?');
+  return fetch(base, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: query + (token ? `&t=${encodeURIComponent(token)}` : '') + (reason ? `&reason=${encodeURIComponent(reason)}` : '') });
+};
 // Open a signed link the way a person would: look first, then press the button.
 const press = async (id, email, action, expectStatus = 200, reason = '') => {
-  const url = tick('purchase', 'link', String(id), email, action).split('\n').pop().replace(/^https?:\/\/[^/]+/, DOLI);
-  const [base, query] = url.split('?');
-  const r = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: query + (reason ? `&reason=${encodeURIComponent(reason)}` : '') });
+  const url = linkOf(id, email, action);
+  const token = tokenOf(await (await fetch(url)).text());
+  const r = await post(url, token, reason);
   assert.equal(r.status, expectStatus, `${action} by ${email}: HTTP ${r.status}`);
   return r.text();
 };
@@ -221,7 +233,16 @@ assert.equal(show(r1.id).status, 'pending', 'the boss alone is not enough');
 assert.match(await press(r1.id, leadEmail, 'approve'), /already approved/);
 assert.match(await press(r1.id, treasurer, 'approve'), /fully approved/);
 assert.equal(show(r1.id).status, 'approved');
-assert.match(await press(r1.id, leadEmail, 'approve'), /Already decided/);
+// Pressing again after it is decided (a double tap, a reload) still says it is approved:
+// this was "Already decided ... nothing changed" to the person who approved it.
+const again1 = await press(r1.id, leadEmail, 'approve');
+assert.match(again1, /<h1>Approved<\/h1>/);
+assert.match(again1, /fully approved/);
+assert.doesNotMatch(again1, /Nothing changed/);
+const late1 = await press(r1.id, leadEmail, 'reject');
+assert.match(late1, /Already decided/, 'a decision that did not count says so');
+assert.match(late1, /already approved \(approved by Lena Lead\d+, Tess Treasurer\d+\)\. Nothing changed/, 'and names the outcome and who');
+assert.equal(show(r1.id).status, 'approved', 'the late reject changed nothing');
 assert.ok(await heard(pres, `${r1.ref}: approved`), 'the member is told');
 assert.ok(await heard(treasurer, `${r1.ref} is approved, ready to reimburse`), 'the treasurer is told to pay them back');
 assert.match(await bodyOf(treasurer, `${r1.ref} is approved`), /a=view&n=2/, 'with links to the receipts');
@@ -386,6 +407,123 @@ await press(r8.id, leadEmail, 'approve', 403);
 assert.equal(show(r8.id).status, 'pending', 'the old boss cannot approve it either');
 await press(r8.id, newlead, 'approve');
 assert.match(await press(r8.id, treasurer, 'approve'), /fully approved/);
+
+step('only a real press decides: a scanner opening the link, posting it blindly or pressing at once does not');
+const g = await ask({ zone: 'General fund', amount: 11, vendor: 'Staples', description: 'Pens' });
+await receipt(g);
+assert.equal((await finish(g)).who, 'the treasurer');
+const gUrl = linkOf(g.id, treasurer, 'approve');
+for (let i = 0; i < 3; i++) assert.equal((await fetch(gUrl)).status, 200, 'a prefetch is just a look');
+assert.equal(show(g.id).status, 'pending', 'looking three times decides nothing');
+const blind = await (await post(gUrl, '')).text();
+assert.match(blind, /Please use the button on this page/);
+assert.match(blind, /name="t"/, 'the form is shown again');
+assert.equal(show(g.id).status, 'pending', 'posting the link without the page decides nothing');
+const forged = await (await post(gUrl, `${Math.floor(Date.now() / 1000) - 60}.${'0'.repeat(32)}`)).text();
+assert.match(forged, /Please use the button/);
+assert.equal(show(g.id).status, 'pending', 'nor does a made-up token');
+const otherToken = tokenOf(await (await fetch(linkOf(g.id, treasurer, 'reject'))).text());
+await post(gUrl, otherToken);
+assert.equal(show(g.id).status, 'pending', 'nor the reject page\'s token on the approve link');
+sh('const', 'ONBOARDING_PURCHASE_MIN_SECONDS', '2');
+const fastToken = tokenOf(await (await fetch(gUrl)).text());
+const fast = await (await post(gUrl, fastToken)).text();
+assert.match(fast, /Please press the button again/, 'pressed the moment the page loaded');
+assert.equal(show(g.id).status, 'pending', 'a scanner pressing at once decides nothing');
+await new Promise((ok) => setTimeout(ok, 2200));
+const readToken = tokenOf(fast);
+sh('const', 'ONBOARDING_PURCHASE_MIN_SECONDS', '0');
+// A double press: two posts of the same page at once. One counts, both say approved.
+const both = await Promise.all([post(gUrl, readToken), post(gUrl, readToken)]);
+for (const r of both) {
+  assert.equal(r.status, 200);
+  assert.ok(r.redirected, 'answered with a redirect, so a reload does not press again');
+  const html = await r.text();
+  assert.match(html, /<h1>Approved<\/h1>/, html.slice(0, 400));
+  assert.match(html, /fully approved/);
+}
+assert.equal(show(g.id).status, 'approved');
+assert.equal(JSON.parse(show(g.id).approvals).length, 1, 'counted once');
+await new Promise((ok) => setTimeout(ok, 1500));
+assert.equal((await mailsTo(pres)).filter((x) => x.includes(`${g.ref}: approved`)).length, 1, 'the member is told once');
+assert.equal((await mailsTo(treasurer)).filter((x) => x.includes(`${g.ref} is approved`)).length, 1, 'the treasurer once');
+const reload = await fetch(both[0].url);
+assert.match(await reload.text(), /fully approved/, 'reloading the result page shows the result');
+assert.equal(JSON.parse(show(g.id).approvals).length, 1);
+
+step('reject: a double press still says rejected; the person who rejected sees it');
+const g2 = await ask({ zone: 'General fund', amount: 12, vendor: 'Staples', description: 'Tape' });
+await receipt(g2);
+await finish(g2);
+const g2Url = linkOf(g2.id, treasurer, 'reject');
+const g2Token = tokenOf(await (await fetch(g2Url)).text());
+const rej = await Promise.all([post(g2Url, g2Token, 'Not needed'), post(g2Url, g2Token, 'Not needed')]);
+for (const r of rej) assert.match(await r.text(), /<h1>Rejected<\/h1>/);
+assert.equal(show(g2.id).status, 'rejected');
+assert.equal(show(g2.id).decided_by, treasurer);
+await new Promise((ok) => setTimeout(ok, 1500));
+assert.equal((await mailsTo(pres)).filter((x) => x.includes(`${g2.ref}: not approved`)).length, 1, 'the member is told once');
+
+step('Venmo: nobody holds the Venmo account holder role, so an alert, and the approval still works');
+const venmoOf = (id) => JSON.parse(sh('task', String(id)));
+const v0 = await ask({ zone: 'General fund', amount: 21, vendor: 'Staples', description: 'Folders', pay_handle: 'pres-venmo' });
+await receipt(v0);
+await finish(v0);
+assert.match(await press(v0.id, treasurer, 'approve'), /fully approved/);
+assert.equal(show(v0.id).status, 'approved');
+assert.equal(venmoOf(v0.id), null, 'no task');
+assert.ok(await heard('alerts@example.test', `${v0.ref}: Venmo reimbursement needs a hand`), 'the alerts address hears');
+assert.match(await bodyOf('alerts@example.test', `${v0.ref}: Venmo`), /Nobody holds the venmo-account-holder role/);
+assert.match(await bodyOf(treasurer, `${v0.ref} is approved`), /Nobody holds the Venmo account holder role/, 'the treasurer knows to pay it');
+
+step('Venmo: the account holder gets a task and an email saying whom to pay, how much and their handle');
+const holder = `venmoholder-${ts}@example.test`;
+sh('member', holder, 'CGW-93', 'Val', `Venmo${ts}`);
+sh('tag', holder, 'venmo-account-holder');
+const holderUser = Number(sh('login', holder));
+assert.ok(holderUser > 0, 'a login for the holder');
+const v1 = await ask({ zone: 'General fund', amount: 33.5, vendor: 'Staples', description: 'Labels', pay_handle: 'pres-venmo' });
+await receipt(v1);
+await finish(v1);
+await press(v1.id, treasurer, 'approve');
+const subj = `Venmo $33.50 to Pres Asker${ts} (${v1.ref})`;
+assert.ok(await heard(holder, subj), `the holder is emailed: ${JSON.stringify(await mailsTo(holder))}`);
+const vb = await bodyOf(holder, subj);
+assert.match(vb, /Pay: Pres Asker\d+/);
+assert.match(vb, /Amount: \$33\.50/);
+assert.match(vb, /Venmo: @pres-venmo/, 'the handle, with its @');
+assert.match(vb, new RegExp(`Request: ${v1.ref}`));
+assert.match(vb, /purchases\.php/, 'and where to mark it reimbursed');
+const t1v = venmoOf(v1.id);
+assert.ok(t1v, 'a task was made');
+assert.match(t1v.label, /Venmo \$33\.50 to Pres Asker\d+ @pres-venmo/);
+assert.deepEqual(t1v.assignees, [holderUser], 'assigned to the holder\'s login');
+assert.equal(Number(t1v.progress), 0);
+assert.equal(Number(t1v.remind_every), 2, 'with reminders');
+assert.match(await bodyOf(treasurer, `${v1.ref} is approved`), /Venmo account holder \(Val Venmo\d+\) has a task/);
+assert.ok(!(await heard('alerts@example.test', `${v1.ref}: Venmo`)), 'no alert when all is in place');
+assert.match(sh('pay', String(v1.id), String(bank)), /marked reimbursed/);
+assert.equal(Number(venmoOf(v1.id).progress), 100, 'Mark reimbursed closes the task');
+
+step('Venmo: no handle on the request, or paid by check');
+const v2 = await ask({ zone: 'General fund', amount: 8, vendor: 'Staples', description: 'Clips', pay_handle: 'x' });
+await receipt(v2);
+await finish(v2);
+sh('handle', String(v2.id), '');
+await press(v2.id, treasurer, 'approve');
+assert.equal(show(v2.id).status, 'approved', 'still approved');
+assert.match(await bodyOf(holder, `(${v2.ref})`), /Venmo: \(none on the request; ask Pres Asker\d+\)/);
+assert.ok(venmoOf(v2.id), 'the task is still made');
+assert.match(await bodyOf('alerts@example.test', `${v2.ref}: Venmo`), /has no Venmo handle/);
+assert.match(sh('cancel', String(v2.id)), /cancelled/);
+assert.equal(Number(venmoOf(v2.id).progress), 100, 'cancelling closes the task');
+const v3 = await ask({ zone: 'General fund', amount: 9, vendor: 'Staples', description: 'Stamps', pay_method: 'check', pay_handle: '1 Main St' });
+await receipt(v3);
+await finish(v3);
+await press(v3.id, treasurer, 'approve');
+assert.equal(venmoOf(v3.id), null, 'a check needs no Venmo task');
+assert.ok(!(await heard(holder, `(${v3.ref})`)));
+sh('untag', holder, 'venmo-account-holder');
 
 step('PayPal is not a way to be paid back');
 assert.equal((await ask({ pay_method: 'paypal', pay_handle: 'a@b.test' })).field, 'pay_method');

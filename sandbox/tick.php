@@ -22,6 +22,7 @@
  *   php tick.php filing run DAY | link FY EMAIL | show FY | line ACCOUNT DAY AMOUNT LABEL | reconcile ACCOUNT Y-M | reset
  *   php tick.php tab setup WAREHOUSE CAMPAIGN | product REF LABEL PRICE TAGGED | restock PRODUCT QTY | stock PRODUCT | age ROW SECONDS | balance MEMBER | welcome | unmatched | assign ROW MEMBER | adjust MEMBER AMOUNT NOTE | status MEMBER 0|1 | daily
  *   php tick.php purchase const NAME VALUE | roletags | tag EMAIL ROLE | untag EMAIL ROLE | member EMAIL CODE FIRST LAST | budget ZONE AMOUNT | bank LABEL | pay ID ACCOUNT | link ID EMAIL ACTION | show ID
+ *                         | login EMAIL (a Dolibarr login linked to that member) | handle ID VALUE | task ID
  */
 
 if (php_sapi_name() !== 'cli') {
@@ -513,6 +514,46 @@ if ($job == 'daily') {
 		echo $pu->cancel((int) $argv[3], $user)."\n";
 	} elseif ($what == 'link') {
 		echo $pu->link((int) $argv[3], $argv[4], $argv[5])."\n";
+	} elseif ($what == 'login') {
+		// login EMAIL: a Dolibarr login linked to the member with that email
+		$m = $pu->memberByEmail($argv[3]);
+		if (!$m) {
+			fwrite(STDERR, 'no such member: '.$argv[3]."
+");
+			exit(1);
+		}
+		$u = new User($db);
+		$u->login = 'm'.$m->rowid.'-'.mt_rand(1000, 9999);
+		$u->firstname = $m->firstname;
+		$u->lastname = $m->lastname;
+		$u->email = $argv[3];
+		$uid = $u->create($user);
+		if ($uid <= 0) {
+			fwrite(STDERR, 'user create failed: '.$u->error."
+");
+			exit(1);
+		}
+		$db->query("UPDATE ".$db->prefix()."user SET fk_member = ".((int) $m->rowid)." WHERE rowid = ".((int) $uid));
+		echo $uid."
+";
+	} elseif ($what == 'handle') {
+		// handle ID VALUE: change the Venmo handle on a request, to test a missing one
+		echo ($db->query("UPDATE ".$db->prefix()."onboarding_purchase SET pay_handle = '".$db->escape(isset($argv[4]) ? $argv[4] : '')."' WHERE rowid = ".((int) $argv[3])) ? 'ok' : 'failed')."
+";
+	} elseif ($what == 'task') {
+		// task ID: the request's Venmo task, with who is assigned
+		$row = $pu->fetch((int) $argv[3]);
+		$out = null;
+		if ($row && (int) $row->fk_task > 0) {
+			$res = $db->query("SELECT t.rowid, t.label, t.description, t.progress, t.datee, t.fk_projet, ef.remind_every FROM ".$db->prefix()."projet_task AS t LEFT JOIN ".$db->prefix()."projet_task_extrafields AS ef ON ef.fk_object = t.rowid WHERE t.rowid = ".((int) $row->fk_task));
+			$out = $res ? $db->fetch_object($res) : null;
+			if ($out) {
+				dol_include_once('/onboarding/class/deadline.class.php');
+				$out->assignees = array_keys((new OnboardingDeadlines($db, $svc))->assignees((int) $out->rowid));
+			}
+		}
+		echo json_encode($out)."
+";
 	} elseif ($what == 'show') {
 		$row = $pu->fetch((int) $argv[3]);
 		if ($row) {
