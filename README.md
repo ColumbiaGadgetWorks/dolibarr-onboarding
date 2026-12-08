@@ -376,7 +376,10 @@ move the tag and everything follows: the new person gets the approval emails and
 old one stops. Several people may hold a role. The setup page lists every role tag with who
 holds it right now, flags a holder with no member code, and has a **Create the role tags**
 button (enabling the module also creates them). Only validated members count. A zone with no
-boss needs no boss's approval. The board is everyone tagged with a board role. When a request
+boss needs no boss's approval. The board is everyone tagged with a board role. A request still
+waiting for approval has a **Resend to approvers** button on the Purchase requests page: it emails
+the approval links again to everyone who still has to approve, as tagged today, so a request filed
+before a zone boss changed reaches the new boss (who approved already is not asked again). When a request
 is approved the treasurer is emailed links to its receipts (or its items). Approved requests
 wait under Members, Onboarding, **Purchase requests**, where the treasurer checks the receipts
 and presses **Mark reimbursed** after paying the member back, or orders the items, attaches the

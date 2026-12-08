@@ -47,8 +47,10 @@ if ($file !== '' && preg_match('/^(\d+)\.(\d)$/', $file, $m)) {
 
 $action = GETPOST('action', 'aZ09');
 $id = (int) GETPOST('id', 'int');
-if ($canpay && in_array($action, array('paid', 'cancel'), true)) {
-	if ($action == 'paid') {
+if ($canpay && in_array($action, array('paid', 'cancel', 'resend'), true)) {
+	if ($action == 'resend') {
+		$msg = $purchase->resend($id);
+	} elseif ($action == 'paid') {
 		$receipt = '';
 		if (!empty($_FILES['receipt']['tmp_name']) && is_uploaded_file($_FILES['receipt']['tmp_name'])) {
 			$receipt = (string) file_get_contents($_FILES['receipt']['tmp_name']);
@@ -64,7 +66,7 @@ if ($canpay && in_array($action, array('paid', 'cancel'), true)) {
 
 llxHeader('', 'Purchase requests');
 print load_fiche_titre('Purchase requests', '', 'members');
-print '<p class="opacitymedium">Filed on the website by zone bosses and the board. Every request needs the treasurer; over '.dol_escape_htmltag(OnboardingPurchase::money(OnboardingPurchase::leadLimit())).' or over the zone\'s budget, the president too; filed for a zone by someone who is not its boss, that zone\'s boss too. Nobody approves their own: another director stands in. Approvers decide from the link in their email. Once approved, check the receipts and press Mark reimbursed after paying the member back, or order the items, attach the order receipt, type the final amount (tax, shipping and fees included) and press Mark ordered. Either takes the money out of the account you choose and out of the zone\'s budget; for an order, the final amount, not the estimate.</p>';
+print '<p class="opacitymedium">Filed on the website by zone bosses and the board. Every request needs the treasurer; over '.dol_escape_htmltag(OnboardingPurchase::money(OnboardingPurchase::leadLimit())).' or over the zone\'s budget, the president too; filed for a zone by someone who is not its boss, that zone\'s boss too. Nobody approves their own: another director stands in. Approvers decide from the link in their email; if an approver changed (a new zone boss) or an email got lost, press Resend to approvers. Once approved, check the receipts and press Mark reimbursed after paying the member back, or order the items, attach the order receipt, type the final amount (tax, shipping and fees included) and press Mark ordered. Either takes the money out of the account you choose and out of the zone\'s budget; for an order, the final amount, not the estimate.</p>';
 
 $accounts = array();
 if (isModEnabled('banque')) {
@@ -134,6 +136,9 @@ foreach ($purchase->all() as $r) {
 			print '<option value="'.$aid.'">'.dol_escape_htmltag($label).'</option>';
 		}
 		print '</select> <button type="submit" class="button smallpaddingimp">'.($r->kind == 'purchase' ? 'Mark ordered' : 'Mark reimbursed').'</button></form> ';
+	}
+	if ($canpay && $r->status == 'pending') {
+		print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'" class="inline-block"><input type="hidden" name="token" value="'.newToken().'"><input type="hidden" name="action" value="resend"><input type="hidden" name="id" value="'.((int) $r->rowid).'"><button type="submit" class="button smallpaddingimp" title="Email the approval links again to everyone who still has to approve, as tagged today">Resend to approvers</button></form> ';
 	}
 	if ($canpay && in_array($r->status, array('pending', 'approved'), true)) {
 		print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'" class="inline-block"><input type="hidden" name="token" value="'.newToken().'"><input type="hidden" name="action" value="cancel"><input type="hidden" name="id" value="'.((int) $r->rowid).'"><button type="submit" class="button smallpaddingimp">Cancel</button></form>';
