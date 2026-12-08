@@ -63,7 +63,7 @@ class OnboardingSecurity
 	/** Days a critical or high finding may wait (the policy, section 4). */
 	const PATCH_DAYS = 14;
 
-	const CHECKLIST = "Google Workspace (the organization's email and Drive)\nVoidAuth (sign-in)\nCloudflare\nGitHub (the ColumbiaGadgetWorks organization)\nCentral Bank and US Bank online banking\nPayPal, Givebutter and Venmo\nPlaid dashboard\nDiscord (admin and officer roles)\nThe password manager: change every shared password they knew";
+	const CHECKLIST = "Google Workspace (the organization's email and Drive)\nauthentik (sign-in)\nCloudflare\nGitHub (the ColumbiaGadgetWorks organization)\nCentral Bank and US Bank online banking\nPayPal, Givebutter and Venmo\nPlaid dashboard\nDiscord (admin and officer roles)\nThe password manager: change every shared password they knew";
 
 	/**
 	 * @param DoliDB $db Database handler

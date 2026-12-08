@@ -17,12 +17,12 @@ deleted after 7 years, Access review page, monthly security scan.
 | Attestation | How | Status |
 |---|---|---|
 | Documented access control policy | `PERMISSIONS.md` and the policy, section 2 | Policy merged: attest |
-| Zero trust access architecture | Dolibarr only through Cloudflare (HTTPS) and VoidAuth sign-in; every page needs a session or a signed link. Cloudflare Access in front is not needed for now | Attest now (VoidAuth requires a second step) |
-| Centralized identity and access management | Dolibarr signs in only through VoidAuth (OIDC); no Dolibarr passwords | Same |
-| MFA where Plaid Link is deployed | VoidAuth requires an authenticator app or passkey for every account | Same |
+| Zero trust access architecture | Dolibarr only through Cloudflare (HTTPS) and authentik sign-in; every page needs a session or a signed link. Cloudflare Access in front is not needed for now | Attest now (authentik requires a second step) |
+| Centralized identity and access management | Dolibarr signs in only through authentik (OIDC); no Dolibarr passwords | Same |
+| MFA where Plaid Link is deployed | authentik requires an authenticator app or passkey for every account | Same |
 | Information Security Policy | The policy | Policy merged: attest |
 | Data deletion and retention policy | The policy, section 8; the daily job deletes bank data after 7 years | Policy merged: attest |
-| Patches vulnerabilities within a defined SLA | The policy, section 4: critical and high within 14 days, others 60; the monthly security check issue | Dolibarr runs the floating `dolibarr/dolibarr:24` tag and the database `mariadb:11.4`, both updated weekly by Unraid's Auto Update Applications, so patches arrive without anyone; the monthly scan checks they did. Attest once Skynet runs `24` and the next scan is clean |
+| Patches vulnerabilities within a defined SLA | The policy, section 4: critical and high within 14 days, others 60; the monthly security check issue | Dolibarr runs as the `dolibarr` app on the CGW TrueNAS. Its weekly auto-update job pulls the database `mariadb:11.4`, so its patches arrive without anyone; the Dolibarr image is pinned and updated by hand after a backup, which the monthly check issue lists. The monthly scan checks both. Attest once the TrueNAS runs the newest 24.x and the next scan is clean |
 | Vulnerability scanning | Monthly Trivy scan workflow (images in `.github/scan-images.txt`) and Dependabot alerts on the repositories | Running since November 2026: attest |
 | Automated de-provisioning | Module 0.16: logins of people whose membership or officer tag ended are disabled, with a checklist to the security owner | Officers' logins linked (December 2026): attest |
 | Periodic access reviews and audits | Module 0.17: the yearly access review emailed to the security owner each April, reminded weekly until done, each year recorded on the Access review page | Attest after the first review |
@@ -50,7 +50,7 @@ The idea: make these into requests that are answered from the email.
 
 The door lock system is networked. Manage it from Dolibarr: add, enable and disable
 credentials directly when a member is added, pays or lapses, instead of by hand. Needs:
-which system it is, its API, where it runs, and whether Dolibarr can reach it from Skynet.
+which system it is, its API, where it runs, and whether Dolibarr can reach it from the CGW TrueNAS.
 Would replace most of the emails above, which could stay as a fallback.
 
 ## More ideas, from the repositories

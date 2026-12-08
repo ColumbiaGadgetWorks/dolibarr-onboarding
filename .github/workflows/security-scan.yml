@@ -1,5 +1,5 @@
 # The monthly security check the information security and records policy asks
-# for: scan the images Skynet runs (listed in .github/scan-images.txt) and this
+# for: scan the images the CGW TrueNAS runs (listed in .github/scan-images.txt) and this
 # repository for known vulnerabilities and leaked secrets, and file the result
 # as an issue with the month's update checklist. The issues are the record.
 name: security scan
@@ -70,9 +70,9 @@ jobs:
           {
             echo "The monthly security check (information security and records policy, sections 4 and 5). Close this issue when the list is done."
             echo
-            echo "- [ ] A new Dolibarr release or image? Update it on Skynet (critical and high within 14 days, the rest within 60)"
+            echo "- [ ] A new Dolibarr release or image? Update it in the TrueNAS dolibarr app (critical and high within 14 days, the rest within 60)"
             echo "- [ ] Press **Update module** in Dolibarr"
-            echo "- [ ] Update Unraid and the other containers on Skynet"
+            echo "- [ ] Update TrueNAS and the other CGW apps on it"
             echo "- [ ] Look at the Dependabot alerts on the organization's repositories"
             echo "- [ ] Fix or update for everything found below, or note why it does not apply"
             echo

@@ -829,7 +829,7 @@ in cgwmanagement) asks Dolibarr to do by itself:
   until they press **Access review done**, behind their own link in the email (no login) or on
   the Access review page, which also lists each year's review and who did it. Needs attention
   shows it while it is open.
-- **Monthly security check:** `.github/workflows/security-scan.yml` scans the images Skynet runs
+- **Monthly security check:** `.github/workflows/security-scan.yml` scans the images the CGW TrueNAS runs
   (`.github/scan-images.txt`) and this repository with Trivy on the 2nd of each month, and files
   an issue labelled `security` with the findings and the month's update checklist.
 - **Security checks emailed:** every day the daily job reads the open issues labelled `security`
