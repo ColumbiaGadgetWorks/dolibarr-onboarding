@@ -1,0 +1,155 @@
+# Findings of the monthly security scan that were checked and do not apply.
+# The scan leaves them out of its count and lists them in the issue as accepted,
+# with the statement below (policy section 5: "or note why it does not apply").
+#
+# Rules:
+# - Every entry is limited to the file it was found in (paths), so the same
+#   problem anywhere else in an image still counts.
+# - Every entry has a review date (expired_at). After it the finding counts
+#   again: check it again, then move the date or remove the entry.
+# - Add an entry only with the reason, and say in the month's issue that it was added.
+vulnerabilities:
+
+  # dolibarr/dolibarr:24.0.4. Dolibarr bundles webklex/php-imap but deletes its
+  # unused dependencies (htdocs/includes/webklex/php-imap/deleted.txt lists
+  # vendor/phpunit, vendor/symfony/yaml and vendor/symfony/http-foundation). Only
+  # composer's package list still names them, and Trivy reads that list: the code
+  # itself is not in the image. Checked 2026-12-08 against the 24.0.4 tag.
+  - id: CVE-2026-24765
+    paths: ["**/webklex/php-imap/vendor/composer/installed.json"]
+    statement: Package only named in a stale composer list; Dolibarr removed its code (php-imap deleted.txt)
+    expired_at: 2027-03-31
+  - id: CVE-2025-64500
+    paths: ["**/webklex/php-imap/vendor/composer/installed.json"]
+    statement: Package only named in a stale composer list; Dolibarr removed its code (php-imap deleted.txt)
+    expired_at: 2027-03-31
+  - id: CVE-2026-108082
+    paths: ["**/webklex/php-imap/vendor/composer/installed.json"]
+    statement: Package only named in a stale composer list; Dolibarr removed its code (php-imap deleted.txt)
+    expired_at: 2027-03-31
+  - id: CVE-2026-109413
+    paths: ["**/webklex/php-imap/vendor/composer/installed.json"]
+    statement: Package only named in a stale composer list; Dolibarr removed its code (php-imap deleted.txt)
+    expired_at: 2027-03-31
+  - id: CVE-2026-45133
+    paths: ["**/webklex/php-imap/vendor/composer/installed.json"]
+    statement: Package only named in a stale composer list; Dolibarr removed its code (php-imap deleted.txt)
+    expired_at: 2027-03-31
+  - id: CVE-2026-45304
+    paths: ["**/webklex/php-imap/vendor/composer/installed.json"]
+    statement: Package only named in a stale composer list; Dolibarr removed its code (php-imap deleted.txt)
+    expired_at: 2027-03-31
+  - id: CVE-2026-45305
+    paths: ["**/webklex/php-imap/vendor/composer/installed.json"]
+    statement: Package only named in a stale composer list; Dolibarr removed its code (php-imap deleted.txt)
+    expired_at: 2027-03-31
+
+  # mariadb:11.4. Go standard library 1.24.6 inside gosu 1.20, which the image runs
+  # once at start-up to drop from root to the mysql user. gosu never uses the network,
+  # TLS, HTTP, mail or XML code these are in; its maintainer does not rebuild for
+  # them (https://github.com/tianon/gosu/blob/master/SECURITY.md). MariaDB 11.8 ships
+  # the same gosu. Checked 2026-12-08.
+  - id: CVE-2025-68121
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2025-61726
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2025-61729
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-111943
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-25679
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-27145
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-32280
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-32281
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-32283
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-33811
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-33814
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-33818
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-39820
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-39821
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-39822
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-39836
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-42499
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-42504
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-56853
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-56858
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-56859
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-56860
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-56862
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-78667
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-78669
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31
+  - id: CVE-2026-97031
+    paths: ["**/gosu"]
+    statement: Go stdlib in gosu, run once at start-up to drop root; not reachable (gosu SECURITY.md)
+    expired_at: 2027-03-31

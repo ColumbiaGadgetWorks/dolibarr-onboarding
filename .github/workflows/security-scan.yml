@@ -12,6 +12,7 @@ on:
     paths:
       - .github/workflows/security-scan.yml
       - .github/scan-images.txt
+      - .github/trivyignore.yaml
 
 permissions:
   contents: read
@@ -44,18 +45,33 @@ jobs:
           set -u
           : > report.md
           total=0
+          accepted=0
           scan() { # title, trivy arguments...
             local title=$1; shift
-            ./trivy "$@" --severity HIGH,CRITICAL --ignore-unfixed --no-progress --format json --output r.json --quiet < /dev/null || { echo "### $title"$'\n\nThe scan failed; see the workflow log.\n' >> report.md; total=$((total+1)); return; }
-            local n
+            # .github/trivyignore.yaml holds the findings checked and accepted as not applying;
+            # --show-suppressed keeps them in the JSON, so the issue still lists them.
+            ./trivy "$@" --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .github/trivyignore.yaml --show-suppressed --no-progress --format json --output r.json --quiet < /dev/null || { echo "### $title"$'\n\nThe scan failed; see the workflow log.\n' >> report.md; total=$((total+1)); return; }
+            local n a
             n=$(jq '[.Results[]? | (.Vulnerabilities // [])[], (.Secrets // [])[]] | length' r.json)
+            a=$(jq '[.Results[]? | (.ExperimentalModifiedFindings // [])[]] | length' r.json)
             total=$((total+n))
+            accepted=$((accepted+a))
             echo "### $title: $n found" >> report.md
             if [ "$n" -gt 0 ]; then
               echo '' >> report.md
               echo '| Severity | Package or file | Problem | Installed | Fixed in |' >> report.md
               echo '|---|---|---|---|---|' >> report.md
               jq -r '[.Results[]? | . as $r | ((.Vulnerabilities // [])[] | "| \(.Severity) | \(.PkgName) | [\(.VulnerabilityID)](\(.PrimaryURL // "")) \((.Title // "") | gsub("\\|"; "/") | .[0:80]) | \(.InstalledVersion) | \(.FixedVersion // "") |"), ((.Secrets // [])[] | "| \(.Severity) | \($r.Target) | secret: \(.Title) | | |")] | .[0:60][]' r.json >> report.md
+            fi
+            if [ "$a" -gt 0 ]; then
+              echo '' >> report.md
+              echo "<details><summary>$a accepted as not applying (.github/trivyignore.yaml)</summary>" >> report.md
+              echo '' >> report.md
+              echo '| Severity | Package or file | Problem | Why it does not apply |' >> report.md
+              echo '|---|---|---|---|' >> report.md
+              jq -r '[.Results[]? | (.ExperimentalModifiedFindings // [])[] | "| \(.Finding.Severity // "") | \(.Finding.PkgName // "") | \(.Finding.VulnerabilityID // "") | \((.Statement // "") | gsub("\\|"; "/")) |"] | .[0:60][]' r.json >> report.md
+              echo '' >> report.md
+              echo '</details>' >> report.md
             fi
             echo '' >> report.md
           }
@@ -65,7 +81,8 @@ jobs:
           done < .github/scan-images.txt
           scan 'This repository' fs --scanners vuln,secret .
           echo "TOTAL=$total" >> "$GITHUB_ENV"
-          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          echo "ACCEPTED=$accepted" >> "$GITHUB_ENV"
+          { echo "Found: $total, accepted as not applying: $accepted"; echo; cat report.md; } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: File the month's issue
         if: github.event_name != 'pull_request'
         env:
@@ -83,6 +100,10 @@ jobs:
             echo
             echo "## Found: $TOTAL (high and critical with a fix available; a scan that failed counts as one)"
             echo
+            if [ "$ACCEPTED" -gt 0 ]; then
+              echo "Not counted: $ACCEPTED accepted as not applying, each with its reason in \`.github/trivyignore.yaml\` and listed under its image below. Each one counts again after its review date."
+              echo
+            fi
             cat report.md
             echo "[The workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
           } > body.md

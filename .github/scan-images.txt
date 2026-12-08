@@ -1,5 +1,5 @@
 # The container images the CGW TrueNAS's dolibarr app runs, scanned each month
 # by the security scan workflow. One per line, exactly as the image line in the
 # app's definition shows it (with its tag). Keep this list in step when an image changes.
-dolibarr/dolibarr:24
+dolibarr/dolibarr:24.0.4
 mariadb:11.4
