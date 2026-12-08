@@ -606,16 +606,13 @@ if ($job == 'daily') {
 	require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 	$what = isset($argv[2]) ? $argv[2] : '';
 	if ($what == 'daily') {
-		echo (new OnboardingVenmo($db, $svc))->daily()."
-";
+		echo (new OnboardingVenmo($db, $svc))->daily()."\n";
 	} elseif ($what == 'age') {
 		$last = OnboardingVenmo::last();
 		dolibarr_set_const($db, OnboardingVenmo::LAST, json_encode(array('t' => ($last ? $last['t'] : dol_now()) - (int) $argv[3] * 86400, 'result' => $last ? $last['result'] : '')), 'chaine', 0, '', $conf->entity);
-		echo "aged
-";
+		echo "aged\n";
 	} elseif ($what == 'last') {
-		echo json_encode(OnboardingVenmo::last())."
-";
+		echo json_encode(OnboardingVenmo::last())."\n";
 	}
 } elseif ($job == 'reconcile') {
 	// Reconcile bank accounts, without the page.
