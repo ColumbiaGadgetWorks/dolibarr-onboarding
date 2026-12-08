@@ -151,7 +151,7 @@ $sections = array(
 		'ONBOARDING_PLAID_API_BASE' => array('Plaid API address', 'text', 'Only change this to point at the sandbox.'),
 	),
 	'Venmo emails' => array(
-		'ONBOARDING_VENMO_SECRET' => array('Venmo email script secret', 'secret', 'Venmo has no API, so a Google Apps Script in the mailbox that gets Venmo's emails (google/venmo-email.gs in this module; see the README, Venmo emails) reads only Venmo's payment emails for the organization's Venmo profile and reports the payments here every hour, as Venmo statement lines. A long random string (at least 20 characters), the same as the script's DOLIBARR_SECRET property. Empty: reports are refused. The script's DOLIBARR_URL is '.OnboardingService::publicUrl('venmo.php').' . '.(($vl = OnboardingVenmo::last()) ? 'Last report '.dol_print_date($vl['t'], 'dayhour').': '.$vl['result'] : 'No report yet.')),
+		'ONBOARDING_VENMO_SECRET' => array('Venmo email script secret', 'secret', 'Venmo has no API, so a Google Apps Script in the mailbox that gets Venmo\'s emails (google/venmo-email.gs in this module; see the README, Venmo emails) reads only Venmo\'s payment emails for the organization\'s Venmo profile and reports the payments here every hour, as Venmo statement lines. A long random string (at least 20 characters), the same as the script\'s DOLIBARR_SECRET property. Empty: reports are refused. The script\'s DOLIBARR_URL is '.OnboardingService::publicUrl('venmo.php').' . '.(($vl = OnboardingVenmo::last()) ? 'Last report '.dol_print_date($vl['t'], 'dayhour').': '.$vl['result'] : 'No report yet.')),
 		'ONBOARDING_VENMO_ACCOUNT' => array('Venmo account', 'text', 'The Dolibarr bank account (ref or label) the payments go on. Default VENMO.'),
 	),
 	'Reconciling' => array(
