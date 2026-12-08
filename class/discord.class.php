@@ -129,10 +129,23 @@ class OnboardingDiscord
 	 */
 	private function person($m)
 	{
-		if (!$m || ($m->discord_id === '' && $m->discord_handle === '')) {
+		if (!$m || ($m->discord_id === '' && $m->discord_handle === '') || !self::allowed($m->email)) {
 			return null;
 		}
 		return array('user_id' => $m->discord_id, 'username' => ltrim($m->discord_handle, '@'));
+	}
+
+	/**
+	 * "Only these people, for now": while it lists anyone, nobody else is asked or
+	 * alerted on Discord (they are emailed as before). For trying it out quietly.
+	 *
+	 * @param string $email Email
+	 * @return bool May be reached on Discord
+	 */
+	public static function allowed($email)
+	{
+		$only = array_filter(array_map(array('OnboardingService', 'cleanEmail'), explode(',', getDolGlobalString('ONBOARDING_DISCORD_ONLY'))), 'strlen');
+		return !$only || in_array(OnboardingService::cleanEmail($email), $only, true);
 	}
 
 	/**
@@ -387,12 +400,49 @@ class OnboardingDiscord
 			dol_include_once('/onboarding/class/mailgate.class.php');
 			$gate = new OnboardingMailGate($this->db);
 			$text = $gate->decide((int) $row->fk_object, $action, $name.' (Discord)');
+		} elseif ($row->kind == 'test' && in_array($action, array('approve', 'reject'), true)) {
+			$text = 'The test worked: you pressed '.($action == 'approve' ? 'Approve' : 'Reject').(trim($reason) !== '' ? ' and wrote "'.dol_trunc(trim($reason), 100, 'right', 'UTF-8', 1).'"' : '').'. Nothing else happens.';
 		} else {
 			$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'open' WHERE rowid = ".((int) $row->rowid));
 			return array('ok' => false, 'error' => 'action', 'text' => 'That button does not belong here.', 'http' => 400);
 		}
 		$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'done', result = '".$this->db->escape(dol_trunc($text, 250, 'right', 'UTF-8', 1))."', date_done = '".$this->db->idate(OnboardingService::now())."' WHERE rowid = ".((int) $row->rowid));
 		return array('ok' => true, 'text' => $text, 'final' => true);
+	}
+
+	/**
+	 * A test question to one person only (the setup page's "Send me a test" button):
+	 * a private thread with Approve and Reject, which change nothing.
+	 *
+	 * @param string $email Their email, on a member card
+	 * @return array{ok:bool,text:string}
+	 */
+	public function test($email)
+	{
+		if (!self::on()) {
+			return array('ok' => false, 'text' => 'Set the approvals channel ID first (and the website address and key).');
+		}
+		$m = $this->member($email);
+		if (!$m) {
+			return array('ok' => false, 'text' => 'No member card has the email '.$email.', so Discord cannot tell who you are.');
+		}
+		if (!$this->person($m)) {
+			return array('ok' => false, 'text' => self::allowed($m->email) ? 'Your member card has no Discord user ID or Discord handle.' : 'You are not in "Only these people, for now".');
+		}
+		$this->close('test', 0, 'Replaced by a newer test.', $m->email);
+		$card = array(
+			'title' => 'Test from Dolibarr',
+			'description' => 'This checks that Dolibarr can ask you on Discord and hear your answer. Press either button: nothing else happens. Reject asks for a reason first, as it does for a purchase request.',
+			'color' => 0x95a5a6,
+			'buttons' => array(
+				array('action' => 'approve', 'label' => 'Approve', 'style' => 'success'),
+				array('action' => 'reject', 'label' => 'Reject', 'style' => 'danger', 'reason' => 1),
+			),
+		);
+		if (!$this->ask('test', 0, $m->email, 'Test from Dolibarr', $card)) {
+			return array('ok' => false, 'text' => 'Discord did not take it. Check that the bot can see the channel and create private threads there, and that '.($m->discord_id !== '' ? 'user ID '.$m->discord_id : 'handle '.$m->discord_handle).' is in the server. The website\'s logs (Workers, website, Observability) say what Discord answered.');
+		}
+		return array('ok' => true, 'text' => 'Sent: look for a "Test from Dolibarr" thread in the approvals channel. Only you were added to it.');
 	}
 
 	/**
@@ -438,7 +488,7 @@ class OnboardingDiscord
 				'email' => $email,
 				'name' => $m ? trim($m->firstname.' '.$m->lastname) : '(no member card)',
 				'why' => implode(', ', array_unique($o['why'])),
-				'discord' => !$m ? 'No member card with this email: email only' : ($m->discord_id !== '' ? 'User ID '.$m->discord_id : ($m->discord_handle !== '' ? 'Handle '.$m->discord_handle.' (looked up when first asked)' : 'Not on Discord: email only')),
+				'discord' => !$m ? 'No member card with this email: email only' : (!self::allowed($email) ? 'Not in "Only these people, for now": email only' : ($m->discord_id !== '' ? 'User ID '.$m->discord_id : ($m->discord_handle !== '' ? 'Handle '.$m->discord_handle.' (looked up when first asked)' : 'Not on Discord: email only'))),
 			);
 		}
 		return $rows;

@@ -555,6 +555,8 @@ if ($job == 'daily') {
 	} elseif ($what == 'clear') {
 		$svc->alertClear($argv[3], $argv[4]);
 		echo "ok\n";
+	} elseif ($what == 'test') {
+		echo json_encode((new OnboardingDiscord($db, $svc))->test($argv[3]))."\n";
 	} elseif ($what == 'rows') {
 		$out = array();
 		$res = $db->query("SELECT kind, fk_object, email, discord_user, status, thread_id, message_id, result FROM ".$p."onboarding_discord WHERE kind = '".$db->escape($argv[3])."' AND fk_object = ".((int) $argv[4])." ORDER BY rowid");

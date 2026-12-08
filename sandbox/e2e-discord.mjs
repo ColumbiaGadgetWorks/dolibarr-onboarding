@@ -225,7 +225,31 @@ try {
   assert.equal(cl.thread_id, '777000111', 'the same thread');
   assert.match(cl.title, /^Fixed/);
   assert.equal((await subjects(tess)).length, beforeAlert, 'no alert emails while Discord takes them and "Also email" is off');
+
+  step('"Send me a test": one question to one person; its buttons change nothing');
+  const t1 = JSON.parse(dc('test', tess));
+  assert.equal(t1.ok, true, JSON.stringify(t1));
+  const ta = (await calls('ask')).at(-1);
+  assert.equal(ta.card.title, 'Test from Dolibarr');
+  assert.deepEqual(ta.person, { user_id: TESS_ID, username: '' });
+  assert.equal(JSON.parse(dc('test', tess)).ok, true, 'a second test');
+  const tb = (await calls('ask')).at(-1);
+  assert.match((await decide(ta.token, TESS_ID, 'approve')).text, /^Already settled/, 'the first test was replaced');
+  assert.match((await decide(tb.token, TESS_ID, 'reject', 'just checking')).text, /^The test worked: you pressed Reject and wrote "just checking"/);
+  assert.equal((await decide(tb.token, ROY_ID, 'approve')).status, 403);
+
+  step('"Only these people, for now": everyone else is left to email');
+  setConst('ONBOARDING_DISCORD_ONLY', roy);
+  const asksBefore = (await calls('ask')).length;
+  assert.match(JSON.parse(dc('test', tess)).text, /not in "Only these people/);
+  dc('alert', `dconly${ts}`, 'Only Roy', 'Tess is not on the list.');
+  assert.equal((await calls('ask')).length, asksBefore, 'Tess is not asked');
+  assert.equal((await calls('alert')).at(-1).title, cl.title, 'nor alerted on Discord');
+  assert.ok((await subjects(tess)).some((s) => s.includes('Only Roy')), 'she is emailed instead');
+  assert.equal(JSON.parse(dc('test', roy)).ok, true, 'Roy, on the list, still is');
+  setConst('ONBOARDING_DISCORD_ONLY', '');
 } finally {
+  setConst('ONBOARDING_DISCORD_ONLY', '');
   setConst('ONBOARDING_DISCORD_CHANNEL', '');
   setConst('ONBOARDING_DISCORD_EMAIL_TOO', '');
   setConst('ONBOARDING_DISCORD_ALERT_THREAD', '');

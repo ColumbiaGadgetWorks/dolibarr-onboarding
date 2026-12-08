@@ -1026,6 +1026,11 @@ User ID; needs Developer Mode). When it is empty, the website looks up their **D
 handle** in the server the first time and the ID is kept on the card. The setup page lists
 everyone who may be asked and whether Discord can reach them.
 
+**Send me a test on Discord** (under "Who is asked on Discord") asks only the person pressing
+it, found by the email on their Dolibarr user, with buttons that change nothing. **Only these
+people, for now** limits Discord to the emails listed, so it can be tried out quietly;
+everyone else keeps getting email.
+
 **Also email**: 1 (the default) emails people as before, as well as Discord. 0 emails only
 the people Discord cannot reach. Anything Discord does not take (the website or Discord is
 down, the person is not in the server) goes by email.
