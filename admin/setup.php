@@ -63,6 +63,11 @@ $sections = array(
 		'ONBOARDING_MAILGATE_APPROVER' => array('Approver', 'text', 'When set, every email Dolibarr sends (this module\'s, password resets, mass emailings) waits until this address approves it. They get a copy of each with Approve, "Approve, and always allow this kind" and Reject buttons. Empty: emails go out straight away. Waiting emails: Members, Onboarding, Email approval.'),
 		'ONBOARDING_MAILGATE_EXEMPT' => array('Never held for', 'text', 'Comma separated addresses whose emails go out without approval. The approver is always on it.'),
 	),
+	'Discord approvals' => array(
+		'ONBOARDING_DISCORD_CHANNEL' => array('Approvals channel ID', 'text', 'The Discord channel where approvals and alerts go, through the website\'s bot (right-click the channel, Copy Channel ID). Each person asked to decide a purchase request or a held email gets a private thread there that only they can see, with the details, the attached files and the buttons; alerts go to a private Alerts thread with the people alerts go to. Who is who: the Discord user ID on the member card, or else their Discord handle. Empty: everything goes by email only.'),
+		'ONBOARDING_DISCORD_ONLY' => array('Only these people, for now', 'text', 'Comma separated emails. While set, only these people are asked or alerted on Discord; everyone else gets email as before. For trying Discord out without bothering anyone. Empty: everyone Discord can reach.'),
+		'ONBOARDING_DISCORD_EMAIL_TOO' => array('Also email', 'text','1 (or empty): people reached on Discord are emailed as well, as before. 0: only Discord, and email just for those Discord cannot reach.'),
+	),
 	'PayPal sync' => array(
 		'ONBOARDING_PAYPAL_CLIENT_ID' => array('PayPal Client ID', 'text', 'From a Live app at developer.paypal.com (Apps & Credentials) with Transaction search ticked. With it and the secret set, the hourly sync records PayPal dues on member cards and PayPal members are judged by PayPal\'s own data.'),
 		'ONBOARDING_PAYPAL_SECRET' => array('PayPal Secret', 'secret', 'The same app\'s Secret.'),
@@ -297,6 +302,14 @@ if (in_array($action, array('homeeveryone', 'homeoff', 'homereset'), true)) {
 	header('Location: '.$_SERVER['PHP_SELF']);
 	exit;
 }
+if ($action == 'discordtest') {
+	// A question with buttons to the person pressing, and no one else.
+	dol_include_once('/onboarding/class/discord.class.php');
+	$r = (new OnboardingDiscord($db, $svc))->test((string) $user->email);
+	setEventMessages($r['text'], null, $r['ok'] ? 'mesgs' : 'errors');
+	header('Location: '.$_SERVER['PHP_SELF']);
+	exit;
+}
 if (in_array($action, array('runsync', 'rundaily', 'connect', 'roletags', 'fetchdocs', 'runbookings', 'runpaypal'), true)) {
 	if ($action == 'fetchdocs') {
 		$out = $svc->fetchDocs();
@@ -416,6 +429,21 @@ foreach ($purchase->roleTable() as $r) {
 	print '<tr class="oddeven"><td><code>'.dol_escape_htmltag($r['role']).'</code></td><td>'.dol_escape_htmltag($r['what']).'</td><td>'.($who ? implode('<br>', $who) : '<span class="opacitymedium">nobody</span>').'</td></tr>';
 }
 print '</table>';
+
+dol_include_once('/onboarding/class/discord.class.php');
+if (OnboardingDiscord::on()) {
+	$discordSetup = new OnboardingDiscord($db, $svc);
+	print '<br><table class="noborder centpercent">';
+	print '<tr class="liste_titre"><td colspan="3">Who is asked on Discord</td></tr>';
+	print '<tr class="oddeven"><td colspan="3">Everyone who may be asked to approve something or gets alerts, and how Discord finds them. Someone Discord cannot find is emailed instead. To fix one, fill in Discord user ID (or Discord handle) on their member card. ';
+	print '<a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=discordtest&token='.newToken().'">Send me a test on Discord</a> <span class="opacitymedium small">(only to you, found by the email on your user: '.dol_escape_htmltag((string) $user->email).')</span></td></tr>';
+	print '<tr class="liste_titre"><td>Person</td><td>Asked as</td><td>On Discord</td></tr>';
+	foreach ($discordSetup->reach() as $r) {
+		$miss = strpos($r['discord'], 'email only') !== false;
+		print '<tr class="oddeven"><td>'.dol_escape_htmltag($r['name']).' <span class="opacitymedium">('.dol_escape_htmltag($r['email']).')</span></td><td>'.dol_escape_htmltag($r['why']).'</td><td>'.($miss ? '<span class="warning">'.dol_escape_htmltag($r['discord']).'</span>' : dol_escape_htmltag($r['discord'])).'</td></tr>';
+	}
+	print '</table>';
+}
 
 print '<br><table class="noborder centpercent">';
 print '<tr class="liste_titre"><td colspan="4">Waiver and agreement versions <a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=fetchdocs&token='.newToken().'">Check GitHub now</a></td></tr>';

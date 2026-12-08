@@ -20,6 +20,7 @@
 require_once DOL_DOCUMENT_ROOT.'/core/class/CMailFile.class.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
 dol_include_once('/onboarding/class/sql.class.php');
+dol_include_once('/onboarding/class/discord.class.php');
 
 /**
  * Hold, show, release and reject emails.
@@ -378,11 +379,15 @@ class OnboardingMailGate
 		if (!$row) {
 			return 'That email is no longer here.';
 		}
+		$discord = new OnboardingDiscord($this->db);
 		if ($row->status != 'pending') {
-			return 'Already '.($row->status == 'sent' ? 'sent' : $row->status).($row->decided_at ? ' ('.dol_print_date($this->db->jdate($row->decided_at), 'dayhour').')' : '').'. Nothing changed.';
+			$msg = 'Already '.($row->status == 'sent' ? 'sent' : $row->status).($row->decided_at ? ' ('.dol_print_date($this->db->jdate($row->decided_at), 'dayhour').')' : '').'. Nothing changed.';
+			$discord->close('mail', (int) $id, $msg);
+			return $msg;
 		}
 		if ($what == 'reject') {
 			$this->db->query("UPDATE ".$this->db->prefix()."onboarding_mail_hold SET status = 'rejected', decided_by = '".$this->db->escape($by)."', decided_at = '".$this->db->idate(dol_now())."' WHERE status = 'pending' AND rowid = ".((int) $id));
+			$discord->close('mail', (int) $id, 'Rejected by '.$by.'. It will not be sent.');
 			return 'Rejected. It will not be sent.';
 		}
 		// A mass emailing is approved once, for every one of its recipients.
@@ -391,7 +396,9 @@ class OnboardingMailGate
 			$this->setAllowed($row->kind, true, $by);
 			$sent = 0;
 			$failed = 0;
+			$others = array();
 			foreach ($this->pendingOfKind($row->kind) as $other) {
+				$others[] = (int) $other->rowid;
 				if ($this->release($other, $by)) {
 					$sent++;
 				} else {
@@ -399,9 +406,15 @@ class OnboardingMailGate
 				}
 			}
 			$msg = $sent.' email'.($sent == 1 ? '' : 's').' sent'.($failed ? ', '.$failed.' failed (see Email approval in Dolibarr)' : '').'.';
-			return $mailing ? 'Mailing approved: '.$msg.' Its remaining recipients will get it without asking again.' : $msg.' This kind of email is now sent without asking. Change that under Email approval in Dolibarr.';
+			$msg = $mailing ? 'Mailing approved: '.$msg.' Its remaining recipients will get it without asking again.' : $msg.' This kind of email is now sent without asking. Change that under Email approval in Dolibarr.';
+			foreach ($others as $oid) {
+				$discord->close('mail', $oid, ($what == 'always' ? 'Always allowed' : 'Approved').' by '.$by.'. '.$msg);
+			}
+			return $msg;
 		}
-		return $this->release($row, $by) ? 'Approved and sent.' : 'Approved, but sending failed: '.$this->fetch($id)->error.'. Try again from Email approval in Dolibarr.';
+		$msg = $this->release($row, $by) ? 'Approved and sent.' : 'Approved, but sending failed: '.$this->fetch($id)->error.'. Try again from Email approval in Dolibarr.';
+		$discord->close('mail', (int) $id, $msg.' ('.$by.')');
+		return $msg;
 	}
 
 	/**
@@ -541,11 +554,60 @@ class OnboardingMailGate
 			$mimes[] = $f['mime'];
 			$fnames[] = $f['name'];
 		}
-		$ok = $this->sendOwn($approver, $subject, $html, $paths, $mimes, $fnames);
+		$asked = $this->askOnDiscord($row, $approver, $mailing);
+		$ok = ($asked && !OnboardingDiscord::emailToo()) || $this->sendOwn($approver, $subject, $html, $paths, $mimes, $fnames) || $asked;
 		if ($ok) {
 			$this->db->query("UPDATE ".$this->db->prefix()."onboarding_mail_hold SET notified = 1 WHERE rowid = ".((int) $id));
 		}
 		return $ok;
+	}
+
+	/**
+	 * Ask the approver on Discord, in their private thread, when Discord is set up and
+	 * knows them. The email is shown as text; when it is long or HTML, the whole of it
+	 * is attached as a file too, with the email's own attachments.
+	 *
+	 * @param object $row Held email
+	 * @param string $approver The approver's address
+	 * @param bool $mailing A mass emailing
+	 * @return bool Asked on Discord
+	 */
+	private function askOnDiscord($row, $approver, $mailing)
+	{
+		if (!OnboardingDiscord::on()) {
+			return false;
+		}
+		$body = (int) $row->ishtml ? trim(html_entity_decode(dol_string_nohtmltag((string) $row->body, 1), ENT_QUOTES, 'UTF-8')) : trim((string) $row->body);
+		$short = dol_trunc($body, 2500, 'right', 'UTF-8', 1);
+		$files = array();
+		if ((int) $row->ishtml || $short !== $body) {
+			$files[] = array('name' => (int) $row->ishtml ? 'email.html' : 'email.txt', 'mime' => (int) $row->ishtml ? 'text/html' : 'text/plain', 'content' => (string) $row->body);
+		}
+		foreach ($this->files($row) as $f) {
+			$files[] = array('path' => $f['full'], 'name' => $f['name'], 'mime' => $f['mime']);
+		}
+		$fields = array();
+		foreach (array('To' => $row->mail_to, 'Cc' => $row->mail_cc, 'Bcc' => $row->mail_bcc, 'From' => $row->mail_from, 'Subject' => $row->subject) as $k => $v) {
+			if ((string) $v !== '') {
+				$fields[] = array('name' => $k, 'value' => dol_trunc((string) $v, 1000, 'right', 'UTF-8', 1));
+			}
+		}
+		$fields[] = array('name' => 'Kind', 'value' => dol_trunc((string) $row->kind, 1000, 'right', 'UTF-8', 1));
+		$buttons = $mailing
+			? array(array('action' => 'approve', 'label' => 'Approve the mailing', 'style' => 'success'))
+			: array(array('action' => 'approve', 'label' => 'Approve', 'style' => 'success'), array('action' => 'always', 'label' => 'Approve, always allow this kind', 'style' => 'primary'));
+		$buttons[] = array('action' => 'reject', 'label' => 'Reject', 'style' => 'danger');
+		$first = self::addresses($row->mail_to);
+		$card = array(
+			'title' => dol_trunc('Approve email to '.($first ? $first[0] : (string) $row->mail_to).': '.$row->subject, 250, 'right', 'UTF-8', 1),
+			'url' => $this->link((int) $row->rowid),
+			'description' => ($mailing ? "A mass emailing; this is the first recipient's copy. Approving sends it to everyone on the mailing.\n\n" : '').$short,
+			'color' => 0x1d4e89,
+			'fields' => $fields,
+			'buttons' => $buttons,
+		);
+		$discord = new OnboardingDiscord($this->db);
+		return $discord->ask('mail', (int) $row->rowid, $approver, 'Email: '.$row->subject, $card, $files);
 	}
 
 	/**

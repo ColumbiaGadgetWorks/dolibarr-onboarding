@@ -59,6 +59,8 @@ jobs:
         run: node e2e-vote.mjs
       - name: Email approval
         run: node e2e-mailgate.mjs
+      - name: Discord approvals
+        run: node e2e-discord.mjs
       - name: PayPal sync
         run: node e2e-paypal.mjs
       - name: Yearly filings

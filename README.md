@@ -1007,6 +1007,48 @@ Update the module, then disable and enable **Member onboarding** once: the hook 
 emails, the two new tables and the home page box are only set up when the module is enabled. Then set
 **Approver** and **Never held for** on the setup page.
 
+## Discord approvals
+
+With an **Approvals channel ID** set on the setup page (Discord approvals), approvals and
+alerts also go to Discord, through the website's bot:
+
+- Everyone asked to decide a **purchase request** (the treasurer, the president, a zone
+  boss) or a **held email** (the email approver) gets a private thread in that channel that
+  only they can see (and the server's admins). It holds the details, the receipts or the
+  email's attachments, and the buttons: Approve and Reject (with an optional reason, sent to
+  the member) for a purchase request; Approve, "Approve, always allow this kind" and Reject
+  for an email. Only the person asked can press them. Once it is decided, by Discord or by
+  the email link, the message says what happened and the buttons go.
+- **Alerts** (see Alerts) go to one private thread, Alerts, with the people alerts go to.
+
+Who is who: **Discord user ID** on the member card (right-click the person in Discord, Copy
+User ID; needs Developer Mode). When it is empty, the website looks up their **Discord
+handle** in the server the first time and the ID is kept on the card. The setup page lists
+everyone who may be asked and whether Discord can reach them.
+
+**Send me a test on Discord** (under "Who is asked on Discord") asks only the person pressing
+it, found by the email on their Dolibarr user, with buttons that change nothing. **Only these
+people, for now** limits Discord to the emails listed, so it can be tried out quietly;
+everyone else keeps getting email.
+
+**Also email**: 1 (the default) emails people as before, as well as Discord. 0 emails only
+the people Discord cannot reach. Anything Discord does not take (the website or Discord is
+down, the person is not in the server) goes by email.
+
+The website does the Discord side (`/api/discord/notify`, and the button presses come back
+through `api.php?action=discorddecide`); see the website's README for the bot's
+permissions. The channel itself should let members read but not send messages or create
+threads; the bot needs View, Send Messages, Create Private Threads, Send Messages in Threads,
+Manage Threads, Embed Links and Attach Files there.
+
+Member votes stay on email: ballots are secret.
+
+### Updating to 0.29
+
+Update the module, then disable and enable **Member onboarding** once: the new table and
+the **Discord user ID** member field are only set up when the module is enabled. Then set
+**Approvals channel ID** on the setup page.
+
 ## Deadline reminders
 
 Any Dolibarr project task can nag the people assigned to it until it is done. Use it for board
@@ -1062,6 +1104,7 @@ must stay identical in both places.
 | `dues_waived_until` | date | staff. Scholarships and board-approved pauses. |
 | `notify_events`, `notify_news` | yes/no | the module from the signup form. |
 | `trained_on`, `trainings_given` | text, number | the module, after each training. Read-only; only this module uses them. |
+| `discord_id` | text | staff, or the module when the website finds the person by `discord_handle` (see Discord approvals). Only this module uses it. |
 
 `discord_handle`, `waiver_date`, `agreement_date`, `id_verified`, `payment_state` and the two
 notify flags are also mirrored onto the contact the module creates at signup.

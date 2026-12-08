@@ -27,7 +27,7 @@ class modOnboarding extends DolibarrModules
 		$this->descriptionlong = $this->description;
 		$this->editor_name = 'Columbia Gadget Works';
 		$this->editor_url = 'https://columbiagadgetworks.org';
-		$this->version = '0.28.1';
+		$this->version = '0.29.0';
 		$this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
 		$this->picto = 'members';
 		// mail: email approval may hold any email Dolibarr sends (class/actions_onboarding.class.php).
@@ -588,6 +588,9 @@ class modOnboarding extends DolibarrModules
 		// Training bookings: the member list's counters and the sample tool.
 		dol_include_once('/onboarding/class/booking.class.php');
 		OnboardingBooking::installFields($this->db);
+		// Discord approvals: the member card's Discord user ID.
+		dol_include_once('/onboarding/class/discord.class.php');
+		OnboardingDiscord::installFields($this->db);
 		$booking = new OnboardingBooking($this->db);
 		$booking->installSample();
 		// Member tab: the product tag, and the starting credit for every active member.

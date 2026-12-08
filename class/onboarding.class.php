@@ -982,6 +982,9 @@ class OnboardingService
 			return;
 		}
 		dolibarr_set_const($this->db, $name, $now, 'chaine', 0, 'Last alert email about '.$key, $conf->entity);
+		if ($this->alertOnDiscord('Alert: '.$subject, $body) && !OnboardingDiscord::emailToo()) {
+			return;
+		}
 		$this->mail($this->alertTo(), '[Alert] '.$subject, $body."
 
 You get at most one email an hour about this, and one more when it is fixed.");
@@ -1003,7 +1006,27 @@ You get at most one email an hour about this, and one more when it is fixed.");
 		}
 		require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 		dolibarr_del_const($this->db, $name, $conf->entity);
+		if ($this->alertOnDiscord('Fixed: '.$message, $message) && !OnboardingDiscord::emailToo()) {
+			return;
+		}
 		$this->mail($this->alertTo(), '[Fixed] '.$message, $message);
+	}
+
+	/**
+	 * Post an alert in the Alerts thread on Discord, when Discord is set up.
+	 *
+	 * @param string $title Title
+	 * @param string $text Text
+	 * @return bool Posted
+	 */
+	private function alertOnDiscord($title, $text)
+	{
+		dol_include_once('/onboarding/class/discord.class.php');
+		if (!OnboardingDiscord::on()) {
+			return false;
+		}
+		$discord = new OnboardingDiscord($this->db, $this);
+		return $discord->alert($title, $text);
 	}
 
 	/**

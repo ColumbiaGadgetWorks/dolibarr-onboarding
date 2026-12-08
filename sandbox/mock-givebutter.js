@@ -11,6 +11,8 @@
 //      Givebutter keeps; 0 unless given).
 //   5. Stands in for GitHub: serves the waiver and agreement at /legal/*.md,
 //      changed with POST /control/doc {doc, text}.
+//   6. Stands in for the website's /api/discord/notify (Discord approvals),
+//      recording each call; see /control/discord.
 //
 // Environment:
 //   WEBHOOK_URL        where webhooks go
@@ -38,6 +40,8 @@ const legal = {
 };
 // Ids keep growing across restarts, so a restarted sandbox never repeats one.
 let seq = Math.floor(Date.now() / 1000);
+// What Dolibarr asked the (fake) website to post on Discord.
+const discord = { calls: [], users: {}, fail: false };
 
 const iso = () => new Date().toISOString();
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -381,6 +385,36 @@ http.createServer(async (req, res) => {
     if (path === '/gcal/echo' && req.method === 'GET') {
       const a = gcal.answers.get(url.searchParams.get('r') || '');
       return a ? json(res, 200, a) : send(res, 404, 'Not found', 'text/plain');
+    }
+    // Fake website Worker for Discord approvals: records what Dolibarr asks it to
+    // post (GET /control/discord) and answers as the Worker would. POST /control/discord
+    // {reset, fail, users: {handle: id}} sets it up.
+    if (path === '/api/discord/notify' && req.method === 'POST') {
+      const b = await readBody(req);
+      discord.calls.push({ key: req.headers['x-onboarding-key'] || '', ...b });
+      if (discord.fail) return json(res, 502, { ok: false, error: 'discord' });
+      const find = (p) => (p && p.user_id) || discord.users[String((p && p.username) || '').toLowerCase()] || '';
+      if (b.type === 'ask') {
+        const id = find(b.person);
+        if (!id) return json(res, 404, { ok: false, error: 'no-user' });
+        return json(res, 200, { ok: true, user_id: id, thread_id: `${++seq}01`, message_id: `${++seq}02` });
+      }
+      if (b.type === 'close') return json(res, 200, { ok: true, done: (b.items || []).length });
+      if (b.type === 'alert') {
+        const people = (b.people || []).map((p) => ({ email: p.email, user_id: find(p) })).filter((p) => p.user_id);
+        if (!people.length) return json(res, 404, { ok: false, error: 'no-user' });
+        return json(res, 200, { ok: true, thread_id: b.thread_id || '777000111', people });
+      }
+      return json(res, 400, { ok: false, error: 'type' });
+    }
+    if (path === '/control/discord') {
+      if (req.method === 'POST') {
+        const b = await readBody(req);
+        if (b.reset) { discord.calls = []; discord.users = {}; discord.fail = false; }
+        if (b.fail !== undefined) discord.fail = !!b.fail;
+        if (b.users) Object.assign(discord.users, b.users);
+      }
+      return json(res, 200, { calls: discord.calls });
     }
     if (path === '/control/gcal') {
       if (req.method === 'POST') {

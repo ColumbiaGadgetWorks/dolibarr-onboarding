@@ -509,6 +509,8 @@ if ($job == 'daily') {
 		echo $pu->markPaid((int) $argv[3], (int) $argv[4], $user, isset($argv[5]) ? (float) $argv[5] : 0, isset($argv[6]) && $argv[6] == 'none' ? '' : $pdf)."\n";
 	} elseif ($what == 'resend') {
 		echo $pu->resend((int) $argv[3])."\n";
+	} elseif ($what == 'cancel') {
+		echo $pu->cancel((int) $argv[3], $user)."\n";
 	} elseif ($what == 'link') {
 		echo $pu->link((int) $argv[3], $argv[4], $argv[5])."\n";
 	} elseif ($what == 'show') {
@@ -517,6 +519,51 @@ if ($job == 'daily') {
 			unset($row->token);
 		}
 		echo json_encode($row)."\n";
+	}
+} elseif ($job == 'discord') {
+	// discord set EMAIL FIELD VALUE: discord_id or discord_handle on a member card |
+	// discord get EMAIL | discord const NAME | discord alert KEY SUBJECT BODY |
+	// discord clear KEY MESSAGE | discord rows KIND ID (tokens left out)
+	dol_include_once('/onboarding/class/discord.class.php');
+	$what = isset($argv[2]) ? $argv[2] : '';
+	$p = $db->prefix();
+	if ($what == 'set' || $what == 'get') {
+		$res = $db->query("SELECT rowid FROM ".$p."adherent WHERE LOWER(email) = '".$db->escape(strtolower($argv[3]))."' ORDER BY rowid DESC LIMIT 1");
+		$o = $res ? $db->fetch_object($res) : null;
+		if (!$o) {
+			fwrite(STDERR, 'no such member: '.$argv[3]."\n");
+			exit(1);
+		}
+		if ($what == 'set') {
+			$field = $argv[4] == 'discord_handle' ? 'discord_handle' : 'discord_id';
+			$res = $db->query("SELECT rowid FROM ".$p."adherent_extrafields WHERE fk_object = ".((int) $o->rowid));
+			if ($res && $db->fetch_object($res)) {
+				$ok = $db->query("UPDATE ".$p."adherent_extrafields SET ".$field." = '".$db->escape($argv[5])."' WHERE fk_object = ".((int) $o->rowid));
+			} else {
+				$ok = $db->query("INSERT INTO ".$p."adherent_extrafields (fk_object, ".$field.") VALUES (".((int) $o->rowid).", '".$db->escape($argv[5])."')");
+			}
+			echo ($ok ? 'ok' : 'failed: '.$db->lasterror())."\n";
+		} else {
+			$m = (new OnboardingDiscord($db, $svc))->member($argv[3]);
+			echo ($m ? $m->discord_id : '')."\n";
+		}
+	} elseif ($what == 'const') {
+		echo getDolGlobalString($argv[3])."\n";
+	} elseif ($what == 'alert') {
+		$svc->alert($argv[3], $argv[4], $argv[5]);
+		echo "ok\n";
+	} elseif ($what == 'clear') {
+		$svc->alertClear($argv[3], $argv[4]);
+		echo "ok\n";
+	} elseif ($what == 'test') {
+		echo json_encode((new OnboardingDiscord($db, $svc))->test($argv[3]))."\n";
+	} elseif ($what == 'rows') {
+		$out = array();
+		$res = $db->query("SELECT kind, fk_object, email, discord_user, status, thread_id, message_id, result FROM ".$p."onboarding_discord WHERE kind = '".$db->escape($argv[3])."' AND fk_object = ".((int) $argv[4])." ORDER BY rowid");
+		while ($res && ($o = $db->fetch_object($res))) {
+			$out[] = $o;
+		}
+		echo json_encode($out)."\n";
 	}
 } elseif ($job == 'security') {
 	// Removing logins when a role ends, and old bank data, without waiting for the daily job.
