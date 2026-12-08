@@ -44,6 +44,17 @@ class OnboardingMigrations
 	);
 
 	/**
+	 * Data fixes, run once after the columns, in the same way: 'since' is the
+	 * module version that ships it. Each must be safe to run twice. llx_ is the
+	 * table prefix.
+	 */
+	const FIXES = array(
+		// Statement transaction ids stored with the quotes Venmo's CSV puts around them.
+		array('0.27.1', "UPDATE llx_onboarding_stmt SET ref = TRIM(SUBSTRING(ref, 2, CHAR_LENGTH(ref) - 2)) WHERE CHAR_LENGTH(ref) >= 2 AND ref LIKE '\"%\"'"),
+		array('0.27.1', "UPDATE llx_onboarding_stmt SET ref = TRIM(SUBSTRING(ref, 3, CHAR_LENGTH(ref) - 3)) WHERE CHAR_LENGTH(ref) >= 3 AND ref LIKE '=\"%\"'"),
+	);
+
+	/**
 	 * @param DoliDB $db Database handler
 	 * @param string $table Table name without the prefix
 	 * @param string $column Column
@@ -77,6 +88,15 @@ class OnboardingMigrations
 			}
 			if (!$db->query("ALTER TABLE ".$db->prefix().$table." ADD COLUMN ".$column." ".$def)) {
 				$errors[] = $table.'.'.$column.': '.$db->lasterror();
+			}
+		}
+		foreach (self::FIXES as $fix) {
+			list($since, $sql) = $fix;
+			if ($from !== '' && version_compare($from, $since, '>=')) {
+				continue;
+			}
+			if (!$db->query(str_replace('llx_', $db->prefix(), $sql))) {
+				$errors[] = 'fix '.$since.': '.$db->lasterror();
 			}
 		}
 		if ($errors) {

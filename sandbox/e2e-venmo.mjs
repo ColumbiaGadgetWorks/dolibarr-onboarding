@@ -112,12 +112,16 @@ try {
   step('the monthly statement afterwards adds only the fees and what the emails missed');
   const csv = ['Account Statement - (@columbiagadgetworks)', 'Account Activity',
     ',ID,Datetime,Type,Status,Note,From,To,Amount (total),Amount (tip),Amount (fee)',
-    `,${id(1)},${day(-2)}T15:00:00,Payment,Complete,to Columbia Gadget Works,Pat Example,Columbia Gadget Works,+ $1.00,,- $0.12`,
-    `,${id(3)},${day(-1)}T15:00:00,Payment,Complete,Filament,Columbia Gadget Works,Lee Vendor,- $25.00,,`,
+    // Venmo's own export quotes its ids inside the cell ("""id"""); an Excel save writes ="id".
+    `,"""${id(1)}""",${day(-2)}T15:00:00,Payment,Complete,to Columbia Gadget Works,Pat Example,Columbia Gadget Works,+ $1.00,,- $0.12`,
+    `,="${id(3)}",${day(-1)}T15:00:00,Payment,Complete,Filament,Columbia Gadget Works,Lee Vendor,- $25.00,,`,
     `,${id(5)},${day(-1)}T16:00:00,Payment,Complete,Tool sale,Alex Buyer,Columbia Gadget Works,+ $5.00,,`].join('\n');
   assert.match(tick(['reconcile', 'upload', vmo, 'venmo.csv'], csv), /3 transactions read/);
   assert.deepEqual(open(vmo), [-25, 5], 'only the tool sale is new; the filament is not there twice');
   assert.deepEqual(json('reconcile', 'rules', vmo).map((r) => r.accountancy_code).sort(), ['4900', '6300'], 'the soda\'s fee was entered by its rule');
+  assert.match(tick(['reconcile', 'upload', vmo, 'venmo.csv'], csv), /3 transactions read/);
+  assert.deepEqual(open(vmo), [-25, 5], 'the same statement uploaded again adds nothing');
+  assert.deepEqual(json('reconcile', 'rules', vmo).length, 2, 'nor a second fee');
 
   step('silence is noticed');
   assert.match(tick(['venmo', 'daily']), /last report/);
