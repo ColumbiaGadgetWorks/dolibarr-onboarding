@@ -16,6 +16,7 @@ const ts = Date.now();
 const CHANNEL = '123456789012345678';
 const TESS_ID = '111111111111111111';
 const ROY_ID = '222222222222222222';
+const DEE_ID = '333333333333333333';
 
 const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
 const pu = (...args) => tick('purchase', ...args).split('\n').pop();
@@ -248,7 +249,39 @@ try {
   assert.ok((await subjects(tess)).some((s) => s.includes('Only Roy')), 'she is emailed instead');
   assert.equal(JSON.parse(dc('test', roy)).ok, true, 'Roy, on the list, still is');
   setConst('ONBOARDING_DISCORD_ONLY', '');
+
+  step('a deadline reminder asks on Discord with "Mark complete"; pressing it completes the task');
+  const ids = JSON.parse(tick('deadline', 'setup', String(ts)).split('\n').pop());
+  const deadl = `treasurer-${ts}@example.test`; // the Dolibarr user's email, on a member card too
+  pu('member', deadl, 'CGW-89', 'Dee', `Line${ts}`);
+  assert.equal(dc('set', deadl, 'discord_id', DEE_ID), 'ok');
+  const taskId = tick('deadline', 'task', JSON.stringify({ project: ids.project, label: `Discord task ${ts}`, description: 'Renew the insurance.', start: 0, due: 10, remind_every: 7, assign: [ids.treasurer] })).split('\n').pop();
+  const beforeTask = (await subjects(deadl)).length;
+  assert.match(tick('deadlines').split('\n').pop(), /[1-9]\d* reminders/);
+  const tk = await waitFor(async () => (await calls('ask')).find((c) => c.card.title.includes(`Discord task ${ts}`)), 'the task ask');
+  assert.deepEqual(tk.person, { user_id: DEE_ID, username: '' });
+  assert.deepEqual(tk.card.buttons.map((b) => b.action), ['complete']);
+  assert.match(tk.card.description, /Renew the insurance/);
+  assert.ok(!/https?:\/\//.test(tk.card.description), `the links are buttons, not text: ${tk.card.description}`);
+  assert.equal((await subjects(deadl)).length, beforeTask, 'not emailed: on Discord, and "Also email" is off');
+  assert.match((await decide(tk.token, DEE_ID, 'complete')).text, /^Marked complete/);
+  assert.equal(Number(JSON.parse(tick('deadline', 'show', taskId).split('\n').pop())[0].progress), 100);
+  assert.match((await decide(tk.token, DEE_ID, 'complete')).text, /^Already settled/);
+
+  step('the yearly access review asks on Discord, the checklist attached; "done" records it');
+  setConst('ONBOARDING_SECURITY_EMAIL', deadl);
+  const sentYear = tick('security', 'yearly', '800', 'now').split('\n').pop().match(/^access review: (\d{4}) sent$/);
+  assert.ok(sentYear, 'sent');
+  const year = sentYear[1];
+  const rv = await waitFor(async () => (await calls('ask')).find((c) => c.card.title === `Yearly access review ${year}`), 'the review ask');
+  assert.deepEqual(rv.card.buttons.map((b) => b.action), ['done']);
+  assert.match(rv.card.description + (rv.files[0] ? Buffer.from(rv.files[0].data, 'base64').toString() : ''), /Dolibarr logins/);
+  assert.equal((await decide(rv.token, ROY_ID, 'done')).status, 403, 'only the person asked');
+  assert.match((await decide(rv.token, DEE_ID, 'done')).text, /access review is done/);
+  assert.match(JSON.parse(tick('security', 'reviews').split('\n').pop())[year].by, /\(Discord\)/);
+  setConst('ONBOARDING_SECURITY_EMAIL', '');
 } finally {
+  setConst('ONBOARDING_SECURITY_EMAIL', '');
   setConst('ONBOARDING_DISCORD_ONLY', '');
   setConst('ONBOARDING_DISCORD_CHANNEL', '');
   setConst('ONBOARDING_DISCORD_EMAIL_TOO', '');

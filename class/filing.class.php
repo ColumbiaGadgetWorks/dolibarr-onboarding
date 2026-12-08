@@ -1181,7 +1181,7 @@ class OnboardingFiling
 		$names = array();
 		foreach ($this->treasurers() as $p) {
 			list($subject, $body) = $f->status == 'docs' ? $this->docsEmail($f, $p, $reminder) : $this->fileEmail($f, $p, $reminder);
-			if ($this->svc->mail($p['email'], $subject, $body)) {
+			if ($this->askOnDiscord($f, $p['email'], $subject, $body) || $this->svc->mail($p['email'], $subject, $body)) {
 				$sent++;
 				$names[] = $p['email'];
 			}
@@ -1344,12 +1344,66 @@ class OnboardingFiling
 				$b .= "Missing the IRS return three years in a row takes away the 501(c)(3) status automatically; ".$org." has had it reinstated once before, so please help make sure it gets done.\n\n";
 			}
 			$b .= "Your own link to the filing page (you can upload statements and mark it filed there too):\n".$this->link($f->rowid, $p['email'])."\n\n".$org;
-			if ($this->svc->mail($p['email'], 'FY'.$f->fy.' taxes: the '.$name.' '.($left >= 0 ? 'is due '.($left == 0 ? 'today' : 'in '.$left.' days') : 'is overdue'), $b)) {
+			$subject = 'FY'.$f->fy.' taxes: the '.$name.' '.($left >= 0 ? 'is due '.($left == 0 ? 'today' : 'in '.$left.' days') : 'is overdue');
+			if ($this->askOnDiscord($f, $p['email'], $subject, $b) || $this->svc->mail($p['email'], $subject, $b)) {
 				$sent++;
 			}
 		}
 		$this->log($f->rowid, 'escalate', '', $name.' '.$when.': board emailed ('.($board ? implode(', ', array_keys($board)) : 'nobody else on the board has an email').')');
 		return $sent;
+	}
+
+	/**
+	 * The treasurer's (or the board's) filing email on Discord: the same text, and a
+	 * button to their own filing page, where the uploads and the "filed" buttons are.
+	 *
+	 * @param object $f Filing
+	 * @param string $email Who
+	 * @param string $subject Email subject
+	 * @param string $body Email text
+	 * @return bool Asked on Discord, and no email is wanted as well
+	 */
+	private function askOnDiscord($f, $email, $subject, $body)
+	{
+		dol_include_once('/onboarding/class/discord.class.php');
+		if (!OnboardingDiscord::on()) {
+			return false;
+		}
+		$link = $this->link($f->rowid, $email);
+		$text = OnboardingDiscord::withoutUrls($body)."\n\nThe filing page below is yours alone (no login needed); please do not share it.";
+		list($card, $files) = OnboardingDiscord::textCard($subject, $text, $link, array(
+			array('label' => 'Open the filing page', 'url' => $link),
+		), 'FY'.((int) $f->fy).'-taxes.txt');
+		$discord = new OnboardingDiscord($this->db, $this->svc);
+		return $discord->instead('filing', (int) $f->rowid, $email, 'FY'.((int) $f->fy).' taxes', $card, $files);
+	}
+
+	/**
+	 * Nothing to press on a filing card but its link.
+	 *
+	 * @param object $row The question
+	 * @param string $action Pressed
+	 * @param string $reason Unused
+	 * @param string[] $values Unused
+	 * @param string $name Who
+	 * @return array{ok:bool,text:string}
+	 */
+	public function discordDecide($row, $action, $reason, $values, $name)
+	{
+		return array('ok' => false, 'text' => 'Use the filing page: the button links to it.');
+	}
+
+	/**
+	 * @param object $row An open question on Discord
+	 * @return string '' while the filing is not done, else what happened
+	 */
+	public function discordOpen($row)
+	{
+		$f = $this->fetch((int) $row->fk_object);
+		if (!$f) {
+			return 'This filing is no longer in Dolibarr.';
+		}
+		return $f->status == 'done' ? 'All filed. Thank you.' : '';
 	}
 
 	// ---------------------------------------------------------------- daily

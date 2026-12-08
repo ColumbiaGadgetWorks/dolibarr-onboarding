@@ -523,7 +523,7 @@ if ($job == 'daily') {
 } elseif ($job == 'discord') {
 	// discord set EMAIL FIELD VALUE: discord_id or discord_handle on a member card |
 	// discord get EMAIL | discord const NAME | discord alert KEY SUBJECT BODY |
-	// discord clear KEY MESSAGE | discord rows KIND ID (tokens left out)
+	// discord clear KEY MESSAGE | discord rows KIND ID (tokens left out) | discord sweep
 	dol_include_once('/onboarding/class/discord.class.php');
 	$what = isset($argv[2]) ? $argv[2] : '';
 	$p = $db->prefix();
@@ -564,6 +564,8 @@ if ($job == 'daily') {
 			$out[] = $o;
 		}
 		echo json_encode($out)."\n";
+	} elseif ($what == 'sweep') {
+		echo (new OnboardingDiscord($db, $svc))->sweep()."\n";
 	}
 } elseif ($job == 'security') {
 	// Removing logins when a role ends, and old bank data, without waiting for the daily job.

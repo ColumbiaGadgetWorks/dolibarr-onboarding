@@ -112,6 +112,14 @@ assert.equal(JSON.parse(bk('tool', JSON.stringify({ ref: tool, label: toolName, 
 const weekday = ((new Date(Date.now() + 4 * 86400e3).getUTCDay() + 6) % 7) + 1;
 assert.equal(JSON.parse(bk('slot', tool, String(adam), String(weekday), '17:00')).ok, true);
 assert.equal(sql(`SELECT COUNT(*) FROM llx_categorie_member cm JOIN llx_categorie c ON c.rowid = cm.fk_categorie WHERE c.label = 'Trainer: ${toolName}' AND cm.fk_member = ${adam}`), '1', 'trainer tag');
+// Discord on for the trainer (the fake website records it); "Also email" stays on, so the emails below still go.
+const discord = async (body) => (await post(`${MOCK}/control/discord`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json();
+const ADAM_ID = '555555555555555555';
+await discord({ reset: true });
+tick('purchase', 'const', 'ONBOARDING_DISCORD_URL', 'http://givebutter:8090/api/discord/notify');
+tick('purchase', 'const', 'ONBOARDING_DISCORD_CHANNEL', '123456789012345678');
+assert.equal(tick('discord', 'set', trainerEmail, 'discord_id', ADAM_ID), 'ok');
+const asks = async (title) => (await discord()).calls.filter((c) => c.type === 'ask' && c.card.title.includes(title));
 
 step('catalog: the tool, its prices and Adam\'s weekly time; nothing private');
 const cat = (await api('catalog', { have: 0 })).catalog;
@@ -170,6 +178,14 @@ assert.equal(Number(show(b1.ref).amount_net), 9.4);
 assert.ok(await heard(nina, `You are booked: ${toolName}`));
 assert.ok(await heard(trainerEmail, `Training booked: ${toolName}`));
 assert.match((await mock('/control/resend')).status, /duplicate/, 'the same webhook twice changes nothing');
+const booked = (await asks(`Training booked: ${toolName}`))[0];
+assert.ok(booked, 'the trainer is asked on Discord too');
+assert.deepEqual(booked.person, { user_id: ADAM_ID, username: '' });
+assert.deepEqual(booked.card.buttons.map((b) => b.action), ['confirm', 'cant']);
+assert.equal(booked.card.buttons[1].reason, 1, '"I can\'t make it" asks for a word to the trainees first');
+assert.match(booked.card.description, /Will you be there\?/);
+assert.ok(!/https?:\/\//.test(booked.card.description), `the links are buttons, not text: ${booked.card.description}`);
+assert.equal((await api('discorddecide', { token: booked.token, user: '1234567', action: 'confirm' })).status, 403, 'only the trainer');
 
 step('trainer confirms from the email; opening the link alone changes nothing');
 const confirmLink = ((await lastText(trainerEmail, 'Training booked')).match(/https?:\/\/\S+(?:public\/booking\.php|training\/link\/)\?\S+a=confirm/) || [])[0];
@@ -178,6 +194,9 @@ assert.equal((await fetch(local(confirmLink).replace(/k=\w+/, 'k=0000'))).status
 assert.match(await page(confirmLink), /Will you be there\?/);
 assert.equal(show(b1.ref).status, 'paid');
 assert.match(await press(confirmLink, { do: 'confirm' }), /session is confirmed/);
+assert.equal(show(b1.ref).status, 'confirmed');
+assert.ok((await discord()).calls.some((c) => c.type === 'close' && c.items.some((i) => i.text === 'Confirmed: you will be there.')), 'the Discord question loses its buttons');
+assert.match((await api('discorddecide', { token: booked.token, user: ADAM_ID, action: 'cant' })).text, /^Already settled/, 'and pressing them changes nothing');
 assert.equal(show(b1.ref).status, 'confirmed');
 
 step('a paid-up member pays half; joining a confirmed session needs no new confirmation');
@@ -250,6 +269,9 @@ step('day of the session, then the questions to the trainer at the end, an hour 
 const end1 = minutesUntil(s1.start) + 60;
 tick('bookings', String(end1 + 1));
 assert.ok(await heard(trainerEmail, `How did the ${toolName} training go?`));
+const how = await asks(`How did the ${toolName} training go?`);
+assert.ok(how.length >= 1, 'asked on Discord too');
+assert.deepEqual(how[0].card.buttons.map((b) => b.action), ['trained', 'noshow', 'other']);
 const afterCount = async () => (await subjects(trainerEmail)).filter((s) => s.includes('How did the')).length;
 const n0 = await afterCount();
 tick('bookings', String(end1 + 5));
@@ -433,5 +455,8 @@ assert.equal(await count('checks in with Dolibarr again'), fixed0 + 1);
 assert.equal((await api('websitereport', { down_since: new Date(Date.now() - 25 * 60e3).toISOString(), back: new Date().toISOString(), minutes: 25, waiting: 2 })).reported, true);
 assert.ok(await heard(alerts, 'could not reach Dolibarr for 25 minutes'));
 assert.equal((await api('websitereport', { minutes: 3 })).reported, false, 'short blips are not reported');
+
+tick('purchase', 'const', 'ONBOARDING_DISCORD_CHANNEL', '');
+tick('purchase', 'const', 'ONBOARDING_DISCORD_URL', '');
 
 console.log('\nALL PASSED');

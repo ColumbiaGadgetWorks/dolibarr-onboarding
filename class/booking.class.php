@@ -816,9 +816,14 @@ class OnboardingBooking
 	public function confirm($b)
 	{
 		$n = 0;
+		$discord = null;
 		foreach ($this->sessionOf($b, array('paid')) as $o) {
 			if ($this->saveBooking((int) $o->rowid, array('status' => 'confirmed', 'confirmed_at' => $this->db->idate(OnboardingService::now())), "status = 'paid'")) {
 				$n++;
+				// "I'll be there" is answered, by email or on Discord: that question goes.
+				dol_include_once('/onboarding/class/discord.class.php');
+				$discord = $discord ? $discord : new OnboardingDiscord($this->db, $this->svc);
+				$discord->close('booking', (int) $o->rowid, 'Confirmed: you will be there.');
 			}
 		}
 		return $n;
@@ -846,13 +851,14 @@ class OnboardingBooking
 	 *
 	 * @param object $b Booking
 	 * @param string $why trainer or noanswer
+	 * @param string $detail Extra words for the trainees' email
 	 * @return int Bookings affected
 	 */
-	public function trainerCant($b, $why = 'trainer')
+	public function trainerCant($b, $why = 'trainer', $detail = '')
 	{
 		$n = 0;
 		foreach ($this->sessionOf($b, array('paid', 'confirmed')) as $o) {
-			$this->loseDate($o, $why, '');
+			$this->loseDate($o, $why, $detail);
 			$n++;
 		}
 		return $n;
@@ -1684,6 +1690,7 @@ class OnboardingBooking
 			}
 			$v['roster'] = $rows ? implode("\n", $rows) : '- '.$v['trainee'];
 			$v['seats'] = count($rows).' of '.$this->seatsFor($b);
+			$v['_booking'] = (string) ((int) $b->rowid);
 		}
 		return $v;
 	}
@@ -1754,6 +1761,166 @@ class OnboardingBooking
 		if ($replyTo !== '') {
 			$reply = $to.', '.$replyTo;
 		}
+		if (isset(self::DISCORD[$name]) && $cc === '' && strpos($to, ',') === false && $this->askOnDiscord($name, $to, $vars, $subject, $body, $map)) {
+			return true;
+		}
 		return $this->svc->mail($to, strtr($subject, $map), strtr($body, $map), $cc, $reply);
+	}
+
+	/**
+	 * The booking emails that ask the trainer something, and how they are asked on
+	 * Discord: the kind of question and its buttons.
+	 */
+	const DISCORD = array(
+		'trainer_request' => array('booking', array(
+			array('action' => 'confirm', 'label' => 'I\'ll be there', 'style' => 'success'),
+			array('action' => 'cant', 'label' => 'I can\'t make it', 'style' => 'danger', 'reason' => 1),
+		)),
+		'trainer_added' => array('booking', array(
+			array('action' => 'cant', 'label' => 'I can\'t make it any more', 'style' => 'danger', 'reason' => 1),
+		)),
+		'trainer_dayof' => array('booking', array(
+			array('action' => 'cant', 'label' => 'I can\'t make it any more', 'style' => 'danger', 'reason' => 1),
+		)),
+		'trainer_after' => array('bkafter', array(
+			array('action' => 'trained', 'label' => 'Showed up, I trained them', 'style' => 'success'),
+			array('action' => 'noshow', 'label' => 'Did not show up', 'style' => 'danger'),
+			array('action' => 'other', 'label' => 'Other (comment for the secretary)', 'style' => 'secondary', 'reason' => 1),
+		)),
+		'spot_trainer_paid' => array('bkafter', array(
+			array('action' => 'trained', 'label' => 'Trained', 'style' => 'success'),
+			array('action' => 'noshow', 'label' => 'It did not happen', 'style' => 'danger'),
+			array('action' => 'other', 'label' => 'Other (comment for the secretary)', 'style' => 'secondary', 'reason' => 1),
+		)),
+		'class_roster' => array('tclass', array(
+			array('action' => 'all', 'label' => 'Everyone listed was trained', 'style' => 'success'),
+		)),
+	);
+
+	/**
+	 * Ask the trainer on Discord instead of (or as well as) the email.
+	 *
+	 * @param string $name Email name, a key of DISCORD
+	 * @param string $to The trainer's email
+	 * @param array<string,string> $vars Placeholders
+	 * @param string $subject Subject, with placeholders
+	 * @param string $body Text, with placeholders
+	 * @param array<string,string> $map Placeholders as strtr() takes them
+	 * @return bool Asked on Discord, and no email is wanted as well
+	 */
+	private function askOnDiscord($name, $to, $vars, $subject, $body, $map)
+	{
+		dol_include_once('/onboarding/class/discord.class.php');
+		if (!OnboardingDiscord::on()) {
+			return false;
+		}
+		list($kind, $buttons) = self::DISCORD[$name];
+		$select = null;
+		if ($kind == 'tclass') {
+			$c = !empty($vars['_class']) ? $this->classes()->klass((int) $vars['_class']) : null;
+			if (!$c) {
+				return false;
+			}
+			$id = (int) $c->rowid;
+			$url = $this->classLink($c);
+			$options = array();
+			foreach ($this->bookingsWhere("fk_class = ".$id." AND status = 'confirmed'") as $o) {
+				$n = trim($o->firstname.' '.$o->lastname);
+				$options[] = array('value' => (string) $o->rowid, 'label' => dol_trunc($n !== '' ? $n : (string) $o->email, 95, 'right', 'UTF-8', 1), 'default' => true);
+			}
+			if (!$options || count($options) > 25) {
+				return false; // Too many for a Discord list: the email's page has them all.
+			}
+			$select = array('action' => 'trained', 'placeholder' => 'Or pick who was trained (untick anyone who left early)', 'min' => 0, 'max' => count($options), 'options' => $options);
+		} else {
+			$b = !empty($vars['_booking']) ? $this->booking((int) $vars['_booking']) : null;
+			if (!$b) {
+				return false;
+			}
+			$id = (int) $b->rowid;
+			$url = $this->link($b, 'trainer');
+		}
+		$title = strtr($subject, $map);
+		list($card, $files) = OnboardingDiscord::textCard($title, strtr(OnboardingDiscord::withoutLinks($body), $map), $url, $buttons);
+		if ($select) {
+			$card['select'] = $select;
+		}
+		$discord = new OnboardingDiscord($this->db, $this->svc);
+		return $discord->instead($kind, $id, $to, $title, $card, $files);
+	}
+
+	/**
+	 * A button pressed on Discord (OnboardingDiscord::decide): the same as the
+	 * email's page would do.
+	 *
+	 * @param object $row The question: kind booking, bkafter or tclass, fk_object
+	 * @param string $action The button
+	 * @param string $reason Comment typed in the form
+	 * @param string[] $values Picked in the list
+	 * @param string $name Who pressed
+	 * @return array{ok:bool,text:string}
+	 */
+	public function discordDecide($row, $action, $reason, $values, $name)
+	{
+		if ($row->kind == 'tclass') {
+			$c = $this->classes()->klass((int) $row->fk_object);
+			if (!$c || $c->status != 'open') {
+				return array('ok' => false, 'text' => 'This class list was already confirmed. Nothing changed.');
+			}
+			if (!in_array($action, array('trained', 'all'), true)) {
+				return array('ok' => false, 'text' => 'That button does not belong here.');
+			}
+			$trained = array();
+			foreach ($this->bookingsWhere("fk_class = ".((int) $c->rowid)." AND status = 'confirmed'") as $o) {
+				if ($action == 'all' || in_array((string) $o->rowid, $values, true)) {
+					$trained[] = (int) $o->rowid;
+				}
+			}
+			return array('ok' => true, 'text' => $this->classes()->classFinish($c, $trained));
+		}
+		$b = $this->booking((int) $row->fk_object);
+		if (!$b) {
+			return array('ok' => false, 'text' => 'This booking is no longer in Dolibarr.');
+		}
+		$label = isset(self::STATUS_LABELS[$b->status]) ? self::STATUS_LABELS[$b->status] : $b->status;
+		if ($row->kind == 'booking' && in_array($action, array('confirm', 'cant'), true)) {
+			if (OnboardingService::now() >= $this->db->jdate($b->session_start) || !in_array($b->status, array('paid', 'confirmed'), true)) {
+				return array('ok' => false, 'text' => 'This booking has moved on ('.$label.'). Nothing changed.');
+			}
+			if ($action == 'confirm') {
+				$this->confirm($b);
+				return array('ok' => true, 'text' => 'Confirmed: you will be there. You will get a reminder on the day.');
+			}
+			$reason = trim((string) $reason);
+			$n = $this->trainerCant($b, 'trainer', $reason !== '' ? 'They wrote: "'.dol_trunc($reason, 500, 'right', 'UTF-8', 1).'"' : '');
+			return array('ok' => true, 'text' => 'Cancelled. '.$n.' trainee'.($n == 1 ? ' was' : 's were').' emailed to pick a new date, ask for a refund, or tell us something else.');
+		}
+		if ($row->kind == 'bkafter' && in_array($action, array('trained', 'noshow', 'other'), true)) {
+			$r = $this->answer($b, $action, $reason);
+			return array('ok' => !empty($r['ok']), 'text' => !empty($r['ok']) ? (string) $r['result'] : (string) $r['error']);
+		}
+		return array('ok' => false, 'text' => 'That button does not belong here.');
+	}
+
+	/**
+	 * @param object $row An open question on Discord
+	 * @return string '' while it still stands, else what happened
+	 */
+	public function discordOpen($row)
+	{
+		if ($row->kind == 'tclass') {
+			$c = $this->classes()->klass((int) $row->fk_object);
+			return $c && $c->status == 'open' ? '' : 'The class list was settled.';
+		}
+		$b = $this->booking((int) $row->fk_object);
+		if (!$b) {
+			return 'This booking is no longer in Dolibarr.';
+		}
+		$label = isset(self::STATUS_LABELS[$b->status]) ? self::STATUS_LABELS[$b->status] : $b->status;
+		$open = in_array($b->status, array('paid', 'confirmed'), true);
+		if ($row->kind == 'booking') {
+			return $open && OnboardingService::now() < $this->db->jdate($b->session_start) ? '' : 'Moved on: '.$label.'.';
+		}
+		return $open ? '' : 'Settled: '.$label.'.';
 	}
 }

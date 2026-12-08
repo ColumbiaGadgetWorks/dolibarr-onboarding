@@ -77,6 +77,13 @@ class OnboardingGcal
 		// fetched with a GET. Dolibarr's own redirect handling would POST again, so
 		// the redirect is followed here.
 		$r = getURLContent(getDolGlobalString('ONBOARDING_GCAL_SCRIPT_URL'), 'POSTALREADYFORMATED', $req, 0, array('Content-Type: application/json', 'Accept: application/json'), array('http', 'https'), 2);
+		if (!empty($r['curl_error_msg']) && preg_match('/numeric address|could not be resolved|bad hostname/i', (string) $r['curl_error_msg'])) {
+			// Nothing was sent: Dolibarr's own address check failed, as it does now and
+			// then when a DNS answer is missing ("Host is a numeric address", fixed in
+			// Dolibarr after 24.0.4). Once more, a moment later.
+			sleep(2);
+			$r = getURLContent(getDolGlobalString('ONBOARDING_GCAL_SCRIPT_URL'), 'POSTALREADYFORMATED', $req, 0, array('Content-Type: application/json', 'Accept: application/json'), array('http', 'https'), 2);
+		}
 		$code = isset($r['http_code']) ? (int) $r['http_code'] : 0;
 		if (in_array($code, array(301, 302, 303, 307), true) && !empty($r['redirect_url'])) {
 			$r = getURLContent((string) $r['redirect_url'], 'GET', '', 1, array('Accept: application/json'), array('http', 'https'), 2);
