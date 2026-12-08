@@ -15,7 +15,7 @@
  * trainingstart, budget, purchase, purchasefile, purchasefinish,
  * catalog, slots, trainee, traineenew, signlink, book, bookingstatus, lookup,
  * closeddays, notifyback, websitereport, classinfo, classjoin, freeclasses, freeclasssignup,
- * voteresend, tabcode, tabverify, tabstate, tabbuy, tabundo, tabforget
+ * voteresend, tabcode, tabverify, tabstate, tabbuy, tabundo, tabforget, discorddecide
  * (Givebutter itself calls public/givebutter.php, not this file.)
  */
 
@@ -264,6 +264,20 @@ if (in_array($action, array('tabcode', 'tabverify', 'tabstate', 'tabbuy', 'tabun
 		onboarding_reply($tab->undo($token, isset($in['id']) ? (int) $in['id'] : 0));
 	}
 	onboarding_reply($tab->forget($token, isset($in['device']) ? (int) $in['device'] : 0));
+}
+
+if ($action == 'discorddecide') {
+	// A button pressed in the Discord approvals channel (class/discord.class.php). The
+	// Worker checked Discord's signature, so the user id is who really pressed it; the
+	// token names one question, and only the Discord user it was asked of may answer.
+	dol_include_once('/onboarding/class/discord.class.php');
+	$discord = new OnboardingDiscord($db, $svc);
+	onboarding_reply($discord->decide(
+		isset($in['token']) ? (string) $in['token'] : '',
+		isset($in['user']) ? (string) $in['user'] : '',
+		isset($in['action']) ? (string) $in['action'] : '',
+		isset($in['reason']) ? (string) $in['reason'] : ''
+	));
 }
 
 if ($action == 'givebutter') {

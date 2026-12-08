@@ -1,0 +1,446 @@
+<?php
+/* Columbia Gadget Works member onboarding module for Dolibarr.
+ * License: GPL-3.0-or-later
+ *
+ * Approvals and alerts on Discord, through the website Worker's bot.
+ *
+ * With an approvals channel set on the setup page, each person asked to decide
+ * something (a purchase request, a held email) gets a private thread in that
+ * channel that only they (and the server's admins) can see: the details, the
+ * attached files and the buttons. A press goes to the Worker, which asks
+ * Dolibarr (public/api.php, action discorddecide) with the token of that one
+ * request and the Discord user who pressed. Only the person asked can decide:
+ * the user must be the one stored with the token. The decision is then made
+ * exactly as from the signed email link.
+ *
+ * Alerts go to one private thread, "Alerts", with the people alerts go to.
+ *
+ * Who is who on Discord: the "Discord user ID" field on the member card. When it
+ * is empty, the Worker looks the member's "Discord handle" up in the server and
+ * the id it finds is kept on the card.
+ *
+ * Email keeps working as before unless "Also email" is set to 0; when Discord
+ * cannot reach someone, they are emailed anyway.
+ *
+ *   Dolibarr -> POST <website>/api/discord/notify, header X-Onboarding-Key
+ *     {type: ask,   channel, person: {user_id, username}, token, thread_name, card, files}
+ *     {type: close, items: [{thread_id, message_id, text}]}
+ *     {type: alert, channel, thread_id, people: [{email, user_id, username}], title, text}
+ */
+
+dol_include_once('/onboarding/class/onboarding.class.php');
+
+/**
+ * Approvals and alerts on Discord.
+ */
+class OnboardingDiscord
+{
+	/** Largest file sent along to Discord; bigger ones are named, not sent. */
+	const MAX_FILE = 8000000;
+	/** Most bytes of files sent with one request. */
+	const MAX_TOTAL = 20000000;
+
+	/** @var DoliDB */
+	public $db;
+	/** @var OnboardingService */
+	private $svc;
+
+	/**
+	 * @param DoliDB $db Database handler
+	 * @param OnboardingService|null $svc Service
+	 */
+	public function __construct($db, $svc = null)
+	{
+		$this->db = $db;
+		$this->svc = $svc ? $svc : new OnboardingService($db);
+	}
+
+	/**
+	 * @return string The approvals channel's id, '' when Discord is off
+	 */
+	public static function channel()
+	{
+		$c = preg_replace('/[^0-9]/', '', getDolGlobalString('ONBOARDING_DISCORD_CHANNEL'));
+		return (string) $c;
+	}
+
+	/**
+	 * @return bool Approvals and alerts go to Discord
+	 */
+	public static function on()
+	{
+		return self::channel() !== '' && getDolGlobalString('ONBOARDING_WEBSITE_URL') !== '' && getDolGlobalString('ONBOARDING_API_KEY') !== '';
+	}
+
+	/**
+	 * @return bool Also email people who were reached on Discord (default yes)
+	 */
+	public static function emailToo()
+	{
+		return !self::on() || getDolGlobalString('ONBOARDING_DISCORD_EMAIL_TOO', '1') !== '0';
+	}
+
+	/**
+	 * The "Discord user ID" field on the member card. Owned by this module.
+	 *
+	 * @param DoliDB $db Database handler
+	 * @return void
+	 */
+	public static function installFields($db)
+	{
+		require_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
+		$extrafields = new ExtraFields($db);
+		$extrafields->fetch_name_optionals_label('adherent', true);
+		$have = isset($extrafields->attributes['adherent']['label']) ? $extrafields->attributes['adherent']['label'] : array();
+		if (!isset($have['discord_id'])) {
+			$extrafields->addExtraField('discord_id', 'Discord user ID', 'varchar', 175, 32, 'adherent', 0, 0, '', '', 1, '', '1', 'Right-click the person in Discord, Copy User ID (needs Developer Mode). Filled in by itself the first time they are asked on Discord, from their Discord handle.');
+		}
+	}
+
+	/**
+	 * @param string $email Email on a member card
+	 * @return object|null rowid, email, firstname, lastname, discord_id, discord_handle
+	 */
+	public function member($email)
+	{
+		$email = OnboardingService::cleanEmail($email);
+		if ($email === '') {
+			return null;
+		}
+		$p = $this->db->prefix();
+		$res = $this->db->query("SELECT e.*, a.rowid AS member_id, a.email, a.firstname, a.lastname FROM ".$p."adherent AS a LEFT JOIN ".$p."adherent_extrafields AS e ON e.fk_object = a.rowid WHERE LOWER(a.email) = '".$this->db->escape($email)."' AND a.entity IN (".getEntity('adherent').") ORDER BY a.statut DESC, a.rowid ASC LIMIT 1");
+		$o = $res ? $this->db->fetch_object($res) : null;
+		if (!$o) {
+			return null;
+		}
+		return (object) array(
+			'rowid' => (int) $o->member_id,
+			'email' => $email,
+			'firstname' => (string) $o->firstname,
+			'lastname' => (string) $o->lastname,
+			'discord_id' => isset($o->discord_id) ? preg_replace('/[^0-9]/', '', (string) $o->discord_id) : '',
+			'discord_handle' => isset($o->discord_handle) ? trim((string) $o->discord_handle) : '',
+		);
+	}
+
+	/**
+	 * @param object $m Member from member()
+	 * @return array{user_id:string,username:string}|null How the Worker finds them, null when it cannot
+	 */
+	private function person($m)
+	{
+		if (!$m || ($m->discord_id === '' && $m->discord_handle === '')) {
+			return null;
+		}
+		return array('user_id' => $m->discord_id, 'username' => ltrim($m->discord_handle, '@'));
+	}
+
+	/**
+	 * Keep an id the Worker found from someone's handle.
+	 *
+	 * @param object $m Member
+	 * @param string $id Discord user id
+	 * @return void
+	 */
+	private function remember($m, $id)
+	{
+		$id = preg_replace('/[^0-9]/', '', (string) $id);
+		if (!$m || $id === '' || $m->discord_id === $id) {
+			return;
+		}
+		$p = $this->db->prefix();
+		$res = $this->db->query("SELECT rowid FROM ".$p."adherent_extrafields WHERE fk_object = ".((int) $m->rowid));
+		if ($res && $this->db->fetch_object($res)) {
+			$this->db->query("UPDATE ".$p."adherent_extrafields SET discord_id = '".$this->db->escape($id)."' WHERE fk_object = ".((int) $m->rowid));
+		} else {
+			$this->db->query("INSERT INTO ".$p."adherent_extrafields (fk_object, discord_id) VALUES (".((int) $m->rowid).", '".$this->db->escape($id)."')");
+		}
+		$m->discord_id = $id;
+	}
+
+	/**
+	 * POST to the Worker.
+	 *
+	 * @param array<string,mixed> $payload What to do
+	 * @return array<string,mixed>|null Its answer when it said ok
+	 */
+	private function post($payload)
+	{
+		$base = rtrim(getDolGlobalString('ONBOARDING_WEBSITE_URL'), '/');
+		$key = getDolGlobalString('ONBOARDING_API_KEY');
+		if ($base === '' || $key === '') {
+			return null;
+		}
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/geturl.lib.php';
+		$r = getURLContent($base.'/api/discord/notify', 'POSTALREADYFORMATED', json_encode($payload), 1, array('Content-Type: application/json', 'X-Onboarding-Key: '.$key), array('http', 'https'), 2);
+		$code = isset($r['http_code']) ? (int) $r['http_code'] : 0;
+		$json = isset($r['content']) ? json_decode((string) $r['content'], true) : null;
+		if ($code == 200 && is_array($json) && !empty($json['ok'])) {
+			return $json;
+		}
+		$why = is_array($json) && isset($json['error']) ? (string) $json['error'] : dol_trunc(isset($r['content']) ? (string) $r['content'] : (isset($r['curl_error_msg']) ? $r['curl_error_msg'] : ''), 200);
+		dol_syslog('Onboarding: Discord '.(isset($payload['type']) ? $payload['type'] : '').' returned '.$code.' '.$why, LOG_WARNING);
+		return null;
+	}
+
+	/**
+	 * Files for Discord: read, size-checked and base64 encoded.
+	 *
+	 * @param array<int,array{path?:string,content?:string,name:string,mime:string}> $files Files, on disk or given
+	 * @param string[] $skipped Names left out, filled in
+	 * @return array<int,array{name:string,mime:string,data:string}>
+	 */
+	private function pack($files, &$skipped)
+	{
+		$out = array();
+		$total = 0;
+		foreach (array_slice($files, 0, 10) as $f) {
+			if (isset($f['content'])) {
+				$size = strlen((string) $f['content']);
+			} else {
+				$size = !empty($f['path']) && is_readable($f['path']) ? (int) filesize($f['path']) : -1;
+			}
+			if ($size < 0) {
+				continue;
+			}
+			if ($size > self::MAX_FILE || $total + $size > self::MAX_TOTAL) {
+				$skipped[] = $f['name'];
+				continue;
+			}
+			$total += $size;
+			$bytes = isset($f['content']) ? (string) $f['content'] : (string) file_get_contents($f['path']);
+			$out[] = array('name' => dol_sanitizeFileName($f['name']), 'mime' => !empty($f['mime']) ? $f['mime'] : 'application/octet-stream', 'data' => base64_encode($bytes));
+		}
+		return $out;
+	}
+
+	/**
+	 * Ask one person on Discord.
+	 *
+	 * @param string $kind purchase or mail
+	 * @param int $id The purchase request or held email
+	 * @param string $email Who is asked
+	 * @param string $threadName Name of their private thread
+	 * @param array<string,mixed> $card title, url, description, fields [{name, value}], buttons [{action, label, style, reason}], color
+	 * @param array<int,array{path:string,name:string,mime:string}> $files Attachments
+	 * @return bool Asked (false: not on Discord, or Discord did not take it)
+	 */
+	public function ask($kind, $id, $email, $threadName, $card, $files = array())
+	{
+		global $conf;
+		if (!self::on()) {
+			return false;
+		}
+		$m = $this->member($email);
+		$person = $this->person($m);
+		if (!$person) {
+			return false;
+		}
+		$p = $this->db->prefix();
+		// Already asked and still open: do not open a second thread.
+		$res = $this->db->query("SELECT rowid FROM ".$p."onboarding_discord WHERE status = 'open' AND kind = '".$this->db->escape($kind)."' AND fk_object = ".((int) $id)." AND email = '".$this->db->escape($m->email)."'");
+		if ($res && $this->db->fetch_object($res)) {
+			return true;
+		}
+		$token = bin2hex(random_bytes(16));
+		$skipped = array();
+		$packed = $this->pack($files, $skipped);
+		if ($skipped) {
+			$card['note'] = 'Too big to attach here, open them in Dolibarr: '.implode(', ', $skipped);
+		}
+		$r = $this->post(array('type' => 'ask', 'channel' => self::channel(), 'person' => $person, 'token' => $token, 'thread_name' => dol_trunc($threadName, 95, 'right', 'UTF-8', 1), 'card' => $card, 'files' => $packed));
+		if (!$r) {
+			return false;
+		}
+		if (!empty($r['user_id'])) {
+			$this->remember($m, $r['user_id']);
+		}
+		$this->db->query("INSERT INTO ".$p."onboarding_discord (entity, kind, fk_object, email, discord_user, token, status, thread_id, message_id, datec) VALUES (".((int) $conf->entity).", '".$this->db->escape($kind)."', ".((int) $id).", '".$this->db->escape($m->email)."', '".$this->db->escape($m->discord_id)."', '".$this->db->escape($token)."', 'open', '".$this->db->escape(isset($r['thread_id']) ? (string) $r['thread_id'] : '')."', '".$this->db->escape(isset($r['message_id']) ? (string) $r['message_id'] : '')."', '".$this->db->idate(OnboardingService::now())."')");
+		return true;
+	}
+
+	/**
+	 * Mark Discord questions answered, and say so on their messages (the buttons go).
+	 *
+	 * @param string $kind purchase or mail
+	 * @param int $id The purchase request or held email
+	 * @param string $text What happened
+	 * @param string $email Only this person's question; '' for everyone asked
+	 * @return int How many were closed
+	 */
+	public function close($kind, $id, $text, $email = '')
+	{
+		$p = $this->db->prefix();
+		$where = "status = 'open' AND kind = '".$this->db->escape($kind)."' AND fk_object = ".((int) $id).($email !== '' ? " AND email = '".$this->db->escape(OnboardingService::cleanEmail($email))."'" : '');
+		$res = $this->db->query("SELECT rowid, thread_id, message_id FROM ".$p."onboarding_discord WHERE ".$where);
+		$items = array();
+		$ids = array();
+		while ($res && ($o = $this->db->fetch_object($res))) {
+			$ids[] = (int) $o->rowid;
+			if ($o->thread_id && $o->message_id) {
+				$items[] = array('thread_id' => $o->thread_id, 'message_id' => $o->message_id, 'text' => $text);
+			}
+		}
+		if (!$ids) {
+			return 0;
+		}
+		$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'done', result = '".$this->db->escape(dol_trunc($text, 250, 'right', 'UTF-8', 1))."', date_done = '".$this->db->idate(OnboardingService::now())."' WHERE rowid IN (".implode(',', $ids).")");
+		if ($items && self::on()) {
+			$this->post(array('type' => 'close', 'items' => $items));
+		}
+		return count($ids);
+	}
+
+	/**
+	 * Post an alert in the private "Alerts" thread, with the people alerts go to.
+	 *
+	 * @param string $title Title
+	 * @param string $text What is wrong (or fixed)
+	 * @return bool Posted
+	 */
+	public function alert($title, $text)
+	{
+		global $conf;
+		if (!self::on()) {
+			return false;
+		}
+		$people = array();
+		$members = array();
+		foreach (array_filter(array_map('trim', explode(',', $this->svc->alertTo())), 'strlen') as $addr) {
+			if (preg_match('/<([^>]+)>/', $addr, $mm)) {
+				$addr = $mm[1];
+			}
+			$m = $this->member($addr);
+			$person = $this->person($m);
+			if ($person) {
+				$people[] = array('email' => $m->email) + $person;
+				$members[$m->email] = $m;
+			}
+		}
+		if (!$people) {
+			return false;
+		}
+		$r = $this->post(array('type' => 'alert', 'channel' => self::channel(), 'thread_id' => getDolGlobalString('ONBOARDING_DISCORD_ALERT_THREAD'), 'people' => $people, 'title' => dol_trunc($title, 250, 'right', 'UTF-8', 1), 'text' => dol_trunc($text, 3500, 'right', 'UTF-8', 1)));
+		if (!$r) {
+			return false;
+		}
+		if (!empty($r['thread_id']) && $r['thread_id'] !== getDolGlobalString('ONBOARDING_DISCORD_ALERT_THREAD')) {
+			require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
+			dolibarr_set_const($this->db, 'ONBOARDING_DISCORD_ALERT_THREAD', preg_replace('/[^0-9]/', '', (string) $r['thread_id']), 'chaine', 0, 'The Discord thread alerts are posted in', $conf->entity);
+		}
+		foreach (isset($r['people']) && is_array($r['people']) ? $r['people'] : array() as $found) {
+			if (is_array($found) && isset($found['email'], $members[$found['email']]) && !empty($found['user_id'])) {
+				$this->remember($members[$found['email']], $found['user_id']);
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * A button pressed on Discord, passed on by the Worker.
+	 *
+	 * @param string $token The question's token
+	 * @param string $userId Discord user who pressed
+	 * @param string $action approve, always or reject
+	 * @param string $reason For a rejection
+	 * @return array<string,mixed> ok, text for the person; error when refused
+	 */
+	public function decide($token, $userId, $action, $reason = '')
+	{
+		$p = $this->db->prefix();
+		$token = preg_replace('/[^a-f0-9]/', '', strtolower((string) $token));
+		$userId = preg_replace('/[^0-9]/', '', (string) $userId);
+		if ($token === '' || $userId === '') {
+			return array('ok' => false, 'error' => 'invalid', 'http' => 400);
+		}
+		$res = $this->db->query("SELECT * FROM ".$p."onboarding_discord WHERE token = '".$this->db->escape($token)."'");
+		$row = $res ? $this->db->fetch_object($res) : null;
+		if (!$row) {
+			return array('ok' => false, 'error' => 'unknown', 'text' => 'This request is no longer in Dolibarr.', 'http' => 404);
+		}
+		if ((string) $row->discord_user === '' || !hash_equals((string) $row->discord_user, $userId)) {
+			return array('ok' => false, 'error' => 'not-yours', 'text' => 'Only the person this was sent to can decide it.', 'http' => 403);
+		}
+		if ($row->status != 'open') {
+			return array('ok' => true, 'text' => 'Already settled: '.$row->result, 'final' => true);
+		}
+		$m = $this->member($row->email);
+		$name = $m ? trim($m->firstname.' '.$m->lastname) : $row->email;
+		// Close this question first, so the decision's own close() leaves its message to the Worker.
+		$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'deciding' WHERE status = 'open' AND rowid = ".((int) $row->rowid));
+		$text = '';
+		if ($row->kind == 'purchase' && in_array($action, array('approve', 'reject'), true)) {
+			dol_include_once('/onboarding/class/purchase.class.php');
+			$pu = new OnboardingPurchase($this->db, $this->svc);
+			$result = $pu->decide((int) $row->fk_object, $row->email, $action, $reason);
+			$req = $pu->fetch((int) $row->fk_object);
+			$texts = array(
+				'rejected' => 'Rejected. The member has been told'.(trim($reason) !== '' ? ' why.' : '.'),
+				'approved' => 'Approved. That was the last approval needed; the treasurer has been told.',
+				'done' => 'Approved. Waiting for the other approvals'.($req ? ' (it needs '.$pu->needsText($req).' in all).' : '.'),
+				'already' => 'You had already approved it.',
+				'closed' => 'It was already decided or withdrawn. Nothing changed.',
+				'not-approver' => 'You are no longer one of its approvers. Nothing changed.',
+			);
+			$text = isset($texts[$result]) ? $texts[$result] : $result;
+		} elseif ($row->kind == 'mail' && in_array($action, array('approve', 'always', 'reject'), true)) {
+			dol_include_once('/onboarding/class/mailgate.class.php');
+			$gate = new OnboardingMailGate($this->db);
+			$text = $gate->decide((int) $row->fk_object, $action, $name.' (Discord)');
+		} else {
+			$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'open' WHERE rowid = ".((int) $row->rowid));
+			return array('ok' => false, 'error' => 'action', 'text' => 'That button does not belong here.', 'http' => 400);
+		}
+		$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'done', result = '".$this->db->escape(dol_trunc($text, 250, 'right', 'UTF-8', 1))."', date_done = '".$this->db->idate(OnboardingService::now())."' WHERE rowid = ".((int) $row->rowid));
+		return array('ok' => true, 'text' => $text, 'final' => true);
+	}
+
+	/**
+	 * For the setup page: everyone who may be asked or alerted, and whether Discord can reach them.
+	 *
+	 * @return array<int,array{email:string,name:string,why:string,discord:string}>
+	 */
+	public function reach()
+	{
+		dol_include_once('/onboarding/class/purchase.class.php');
+		dol_include_once('/onboarding/class/mailgate.class.php');
+		$pu = new OnboardingPurchase($this->db, $this->svc);
+		$out = array();
+		$add = function ($email, $why) use (&$out) {
+			$email = OnboardingService::cleanEmail($email);
+			if ($email === '') {
+				return;
+			}
+			if (!isset($out[$email])) {
+				$out[$email] = array('email' => $email, 'why' => array());
+			}
+			$out[$email]['why'][] = $why;
+		};
+		$roles = array_merge(array(OnboardingPurchase::ROLE_TREASURER, OnboardingPurchase::ROLE_PRESIDENT), OnboardingPurchase::BOARD_ROLES);
+		foreach ($pu->zoneNames() as $z) {
+			$roles[] = OnboardingPurchase::bossRole($z);
+		}
+		foreach (array_unique($roles) as $role) {
+			foreach ($pu->roleMembers(array($role)) as $m) {
+				$add($m->email, $role);
+			}
+		}
+		if (OnboardingMailGate::approver() !== '') {
+			$add(OnboardingMailGate::approver(), 'email approver');
+		}
+		foreach (array_filter(array_map('trim', explode(',', $this->svc->alertTo())), 'strlen') as $addr) {
+			$add(preg_match('/<([^>]+)>/', $addr, $mm) ? $mm[1] : $addr, 'alerts');
+		}
+		$rows = array();
+		foreach ($out as $email => $o) {
+			$m = $this->member($email);
+			$rows[] = array(
+				'email' => $email,
+				'name' => $m ? trim($m->firstname.' '.$m->lastname) : '(no member card)',
+				'why' => implode(', ', array_unique($o['why'])),
+				'discord' => !$m ? 'No member card with this email: email only' : ($m->discord_id !== '' ? 'User ID '.$m->discord_id : ($m->discord_handle !== '' ? 'Handle '.$m->discord_handle.' (looked up when first asked)' : 'Not on Discord: email only')),
+			);
+		}
+		return $rows;
+	}
+}

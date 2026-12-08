@@ -5,6 +5,7 @@
 
 dol_include_once('/onboarding/class/onboarding.class.php');
 dol_include_once('/onboarding/class/training.class.php');
+dol_include_once('/onboarding/class/discord.class.php');
 
 /**
  * Purchase requests: a member asks, on the website, to spend from a zone's budget.
@@ -932,7 +933,12 @@ class OnboardingPurchase
 
 		$sent = 0;
 		foreach ($this->approvers($row) as $a) {
-			if ($this->svc->mail($a['email'], 'Please decide: '.$row->ref.' '.self::money($row->amount).' from '.$row->zone, $this->approverBody($row, $a, $name))) {
+			$asked = $this->askOnDiscord($row, $a, $name, false);
+			if ($asked && !OnboardingDiscord::emailToo()) {
+				$sent++;
+				continue;
+			}
+			if ($this->svc->mail($a['email'], 'Please decide: '.$row->ref.' '.self::money($row->amount).' from '.$row->zone, $this->approverBody($row, $a, $name)) || $asked) {
 				$sent++;
 			}
 		}
@@ -990,6 +996,55 @@ class OnboardingPurchase
 		$b .= "Look at it, then approve or reject (nothing changes until you press the button on that page):\n".$this->link($row->rowid, $a['email'], 'approve')."\n\n";
 		$b .= "Or reject it:\n".$this->link($row->rowid, $a['email'], 'reject')."\n";
 		return $b;
+	}
+
+	/**
+	 * Ask an approver in their private thread on Discord, when Discord is set up and
+	 * knows them.
+	 *
+	 * @param object $row Request
+	 * @param array{email:string,name:string,role:string} $a Approver
+	 * @param string $who Requester's name
+	 * @param bool $reminder Asked again
+	 * @return bool Asked on Discord
+	 */
+	private function askOnDiscord($row, $a, $who, $reminder)
+	{
+		if (!OnboardingDiscord::on()) {
+			return false;
+		}
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
+		$discord = new OnboardingDiscord($this->db, $this->svc);
+		if ($reminder) {
+			// A fresh message, so it shows as new; the old one says so and loses its buttons.
+			$discord->close('purchase', (int) $row->rowid, 'Asked again below.', $a['email']);
+		}
+		$what = $row->kind == 'purchase' ? "Buy (prices are estimates; tax, shipping and fees may be added):\n".$this->itemsText($row) : 'Already bought at '.$row->vendor.' on '.$row->purchase_date.'. The receipts are attached.';
+		$files = array();
+		foreach ($this->files($row) as $i => $f) {
+			$path = $this->filePath($row, $i + 1);
+			if ($path !== '') {
+				$files[] = array('path' => $path, 'name' => basename($f), 'mime' => dol_mimetype($path));
+			}
+		}
+		$card = array(
+			'title' => ($reminder ? 'Reminder, please decide: ' : 'Please decide: ').$row->ref.' '.self::money($row->amount).' from '.$row->zone,
+			'url' => $this->link($row->rowid, $a['email'], 'approve'),
+			'description' => dol_trunc($what."\n\nWhat and why: ".$row->description, 3800, 'right', 'UTF-8', 1),
+			'color' => 0x2f6fb0,
+			'fields' => array(
+				array('name' => 'From', 'value' => $who),
+				array('name' => 'Amount', 'value' => self::money($row->amount)),
+				array('name' => 'Budget', 'value' => $row->zone),
+				array('name' => 'Needs', 'value' => $this->needsText($row)),
+				array('name' => 'You are asked as', 'value' => $a['role']),
+			),
+			'buttons' => array(
+				array('action' => 'approve', 'label' => 'Approve', 'style' => 'success'),
+				array('action' => 'reject', 'label' => 'Reject', 'style' => 'danger', 'reason' => 1),
+			),
+		);
+		return $discord->ask('purchase', (int) $row->rowid, $a['email'], $row->ref.' '.self::money($row->amount).' '.$row->zone, $card, $files);
 	}
 
 	// ---------------------------------------------------------------- signed links
@@ -1074,6 +1129,8 @@ class OnboardingPurchase
 			$reason = trim(dol_trunc((string) $reason, 1000, 'right', 'UTF-8', 1));
 			$this->save($row->rowid, array('status' => 'rejected', 'decided_note' => dol_trunc('Rejected by '.$mine['name'].($reason !== '' ? ': '.$reason : ''), 250, 'right', 'UTF-8', 1)));
 			$this->svc->mail($member ? $member->email : '', $row->ref.': not approved', "Hi,\n\nYour request ".$row->ref." for ".self::money($row->amount)." from the ".$row->zone." budget was not approved by ".$mine['name'].".\n\n".($reason !== '' ? "Why: ".$reason."\n\nAsk ".$mine['name']." or the treasurer if you have questions or want to try again." : "Ask ".$mine['name']." or the treasurer if you would like to know why or want to try again."));
+			$discord = new OnboardingDiscord($this->db, $this->svc);
+			$discord->close('purchase', (int) $row->rowid, 'Rejected by '.$mine['name'].($reason !== '' ? ': '.dol_trunc($reason, 200, 'right', 'UTF-8', 1) : '.'));
 			return 'rejected';
 		}
 		$approvals = $this->approvalsOf($row);
@@ -1085,6 +1142,12 @@ class OnboardingPurchase
 		$approvals[] = array('email' => $email, 'name' => $mine['name'], 'role' => $mine['role'], 'seats' => $mine['seats'], 'at' => OnboardingService::now());
 		$done = self::enough($this->needs($row), $approvals);
 		$this->save($row->rowid, array('approvals' => json_encode($approvals), 'status' => $done ? 'approved' : 'pending'));
+		$discord = new OnboardingDiscord($this->db, $this->svc);
+		if ($done) {
+			$discord->close('purchase', (int) $row->rowid, 'Approved; the last approval came from '.$mine['name'].'. The treasurer has it now.');
+		} else {
+			$discord->close('purchase', (int) $row->rowid, 'You approved it. Waiting for the other approvals (it needs '.$this->needsText($row).' in all).', $email);
+		}
 		if ($done) {
 			$this->svc->mail($member ? $member->email : '', $row->ref.': approved', "Good news. Your request ".$row->ref." for ".self::money($row->amount)." from the ".$row->zone." budget was approved. ".($row->kind == 'purchase' ? "The treasurer will order it." : "The treasurer will pay you back by ".(isset(self::PAY_METHODS[$row->pay_method]) ? self::PAY_METHODS[$row->pay_method] : 'the method you chose').'.'));
 			foreach ($this->treasurers() as $tmail) {
@@ -1193,8 +1256,13 @@ class OnboardingPurchase
 			if (in_array($a['email'], $done, true)) {
 				continue;
 			}
-			if ($this->svc->mail($a['email'], 'Reminder, please decide: '.$row->ref.' '.self::money($row->amount).' from '.$row->zone, $this->approverBody($row, $a, $name))) {
-				$sent[] = $a['name'].' ('.$a['role'].')';
+			$asked = $this->askOnDiscord($row, $a, $name, true);
+			if ($asked && !OnboardingDiscord::emailToo()) {
+				$sent[] = $a['name'].' ('.$a['role'].', on Discord)';
+				continue;
+			}
+			if ($this->svc->mail($a['email'], 'Reminder, please decide: '.$row->ref.' '.self::money($row->amount).' from '.$row->zone, $this->approverBody($row, $a, $name)) || $asked) {
+				$sent[] = $a['name'].' ('.$a['role'].($asked ? ', also on Discord' : '').')';
 			} else {
 				$failed[] = $a['name'];
 			}
@@ -1219,6 +1287,8 @@ class OnboardingPurchase
 			return 'Error: only a request that has not been paid can be cancelled.';
 		}
 		$this->save($row->rowid, array('status' => 'cancelled', 'decided_note' => 'Cancelled by '.($user->login ? $user->login : 'staff')));
+		$discord = new OnboardingDiscord($this->db, $this->svc);
+		$discord->close('purchase', (int) $row->rowid, 'Withdrawn by '.($user->login ? $user->login : 'staff').'. Nothing to decide.');
 		return $row->ref.' cancelled. Its amount is available to the zone again.';
 	}
 
