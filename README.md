@@ -136,7 +136,7 @@ The first start takes a few minutes. Then:
 
 On another machine such as Unraid, set `SANDBOX_HOST` to that machine's address first so
 links in emails and the pay button point at it. To test a website branch, set `WEBSITE_REF`
-to the branch name. Scheduled jobs do not run by themselves in the sandbox; use the command
+to the branch name (a tag or commit SHA works too; CI pins it to a website commit, see `WEBSITE_PIN` in `.github/workflows/test.yml`). Scheduled jobs do not run by themselves in the sandbox; use the command
 below or the buttons on the module's setup page.
 
 To watch reminders without waiting days, pretend time has passed:

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "local>ColumbiaGadgetWorks/renovate-config",
+    "local>ColumbiaGadgetWorks/renovate-config:automerge"
+  ],
+  "customManagers": [
+    {
+      "description": "The website commit the stack test runs against (WEBSITE_PIN in test.yml): proposed weekly, merged once the stack test passes with it",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/test\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) packageName=(?<packageName>\\S+) currentValue=(?<currentValue>\\S+)\\s+WEBSITE_PIN: (?<currentDigest>[0-9a-f]{40})"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "matchDepNames": ["website"],
+      "commitMessageTopic": "the website commit used by the stack test"
+    }
+  ]
+}

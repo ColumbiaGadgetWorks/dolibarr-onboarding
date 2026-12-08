@@ -1,8 +1,21 @@
 name: test
 on:
   push:
+    branches: [main]
   pull_request:
+  # Weekly: run the stack test against the website's current main, to learn early
+  # when the pinned website version below needs moving forward.
+  schedule:
+    - cron: "23 9 * * 1"
   workflow_dispatch:
+    inputs:
+      website_ref:
+        description: Website branch, tag or commit for the stack test (empty = the pinned one)
+        required: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
@@ -10,6 +23,7 @@ jobs:
     strategy:
       matrix:
         php: ['7.4', '8.3']
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
@@ -31,6 +45,7 @@ jobs:
       # The website is not part of this job, so webhooks go straight to Dolibarr.
       MOCK_WEBHOOK_URL: http://dolibarr/custom/onboarding/public/api.php?action=givebutter
       MOCK_DOLIBARR_KEY: sandbox-key-sandbox-key-sandbox-key
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
@@ -86,14 +101,23 @@ jobs:
   # The sandbox exactly as a person would start it, website included.
   stack:
     runs-on: ubuntu-latest
+    env:
+      # The website commit this test runs against. Pinned so that a change in the website repo
+      # cannot turn this repo's CI red; move it forward (in the same PR) when a change here needs
+      # a newer website. The weekly scheduled run tests the website's main instead.
+      # renovate: datasource=git-refs depName=website packageName=https://github.com/ColumbiaGadgetWorks/website currentValue=main
+      WEBSITE_PIN: a0c5f863f3459e58ea3566ae0a116d20e46515cf
     defaults:
       run:
         working-directory: sandbox
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Pick the website version
+        run: echo "WEBSITE_REF=${{ inputs.website_ref || (github.event_name == 'schedule' && 'main') || env.WEBSITE_PIN }}" >> "$GITHUB_ENV"
       - run: docker compose up -d
       - name: Wait for Dolibarr and the website
         run: |

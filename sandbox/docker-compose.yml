@@ -83,7 +83,11 @@ services:
       - -c
       - |
         set -e
-        if [ ! -d .git ]; then git clone --depth 1 -b "$$WEBSITE_REF" https://github.com/ColumbiaGadgetWorks/website.git .; fi
+        # WEBSITE_REF may be a branch, a tag or a commit SHA.
+        if [ ! -d .git ]; then
+          git init -q . && git remote add origin https://github.com/ColumbiaGadgetWorks/website.git
+          git fetch -q --depth 1 origin "$$WEBSITE_REF" && git checkout -q FETCH_HEAD
+        fi
         npm ci
         exec npx wrangler dev --ip 0.0.0.0 --port 8787 \
           --var DOLIBARR_URL:http://dolibarr \
