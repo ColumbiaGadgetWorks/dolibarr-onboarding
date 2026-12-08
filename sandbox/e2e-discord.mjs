@@ -77,7 +77,7 @@ const websiteWas = dc('const', 'ONBOARDING_WEBSITE_URL');
 
 async function file(amount, what) {
   const r = await api('purchase', {
-    email: roy, pin: '81', zone: 'Woodworking', kind: 'reimburse', amount, vendor: 'Hardware Store',
+    email: roy, pin: '87', zone: 'Woodworking', kind: 'reimburse', amount, vendor: 'Hardware Store',
     purchase_date: day(-1), description: what, pay_method: 'venmo', pay_handle: '@roy', ack_tax: true, ip: '198.51.100.81',
   });
   assert.equal(r.ok, true, `filed: ${JSON.stringify(r)}`);
@@ -90,9 +90,9 @@ const askFor = async (id, userId) => waitFor(async () => (await calls('ask')).fi
 try {
   step('setup: Discord on, the fake website, two members on Discord');
   await control({ reset: true, users: { 'roy.boss': ROY_ID } });
-  pu('member', tess, 'CGW-80', 'Tess', `Disc${ts}`);
-  pu('member', roy, 'CGW-81', 'Roy', `Disc${ts}`);
-  pu('member', other, 'CGW-82', 'Pat', `Disc${ts}`);
+  pu('member', tess, 'CGW-86', 'Tess', `Disc${ts}`);
+  pu('member', roy, 'CGW-87', 'Roy', `Disc${ts}`);
+  pu('member', other, 'CGW-88', 'Pat', `Disc${ts}`);
   pu('tag', tess, 'treasurer');
   pu('tag', roy, 'woodworking-boss');
   pu('budget', 'Woodworking', '500');
@@ -185,7 +185,7 @@ try {
   pu('tag', roy, 'treasurer');
   pu('tag', other, 'woodworking-boss');
   const r5 = await api('purchase', {
-    email: other, pin: '82', zone: 'Woodworking', kind: 'reimburse', amount: 12, vendor: 'Shop',
+    email: other, pin: '88', zone: 'Woodworking', kind: 'reimburse', amount: 12, vendor: 'Shop',
     purchase_date: day(-1), description: 'Brushes', pay_method: 'venmo', pay_handle: '@pat', ack_tax: true, ip: '198.51.100.82',
   });
   assert.equal(r5.ok, true, JSON.stringify(r5));
