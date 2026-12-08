@@ -849,7 +849,10 @@ in cgwmanagement) asks Dolibarr to do by itself:
   shows it while it is open.
 - **Monthly security check:** `.github/workflows/security-scan.yml` scans the images the CGW TrueNAS runs
   (`.github/scan-images.txt`) and this repository with Trivy on the 2nd of each month, and files
-  an issue labelled `security` with the findings and the month's update checklist.
+  an issue labelled `security` with the findings and the month's update checklist. Findings
+  that were checked and do not apply are in `.github/trivyignore.yaml`, each limited to the
+  file it was found in, with its reason and a review date. The issue lists them as accepted
+  instead of counting them, and each counts again once its review date has passed.
 - **Security checks emailed:** every day the daily job reads the open issues labelled `security`
   in this repository (public, so no token is needed) and emails the security owner when one
   appears, then every 7 days until it is closed. From day 14 the email is marked **Overdue**:
