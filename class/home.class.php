@@ -305,7 +305,7 @@ class OnboardingHome
 		if ($accent !== '') {
 			$style .= ';border-left:5px solid '.$accent;
 		}
-		return '<a href="'.dol_escape_htmltag($url).'" style="'.$style.'"'.($why !== '' ? ' title="'.dol_escape_htmltag($why).'"' : '').'><span style="display:block;font-size:1.6em;font-weight:600">'.dol_escape_htmltag($value).'</span><span class="opacitymedium small">'.dol_escape_htmltag($label).'</span></a>';
+		return '<a class="cgw-tile" href="'.dol_escape_htmltag($url).'" style="'.$style.'"'.($why !== '' ? ' title="'.dol_escape_htmltag($why).'"' : '').'><span style="display:block;font-size:1.6em;font-weight:600">'.dol_escape_htmltag($value).'</span><span class="opacitymedium small">'.dol_escape_htmltag($label).'</span></a>';
 	}
 
 	/**
@@ -420,6 +420,10 @@ class OnboardingHome
 					$out .= $this->updateButton((string) $label, $user);
 					continue;
 				}
+				if ($url === 'reset') {
+					$out .= self::resetButton((string) $label, $user);
+					continue;
+				}
 				// "address | fa-icon" picks the icon; else one is chosen from the address.
 				$icon = '';
 				if (preg_match('/^(.*?)\s+\|\s+(fa-[a-z0-9-]+)$/', $url, $m)) {
@@ -527,6 +531,26 @@ class OnboardingHome
 			}
 		}
 		return preg_match('#^https?://#', $url) ? 'fa-external-link-alt' : 'fa-link';
+	}
+
+	/**
+	 * "- Label: reset": puts the layout back to the CGW default (home.default.yaml),
+	 * for admins, the only ones who can change it. Always shown; with the default
+	 * layout already in use it only says so.
+	 *
+	 * @param string $label Label
+	 * @param User $user User
+	 * @return string
+	 */
+	private static function resetButton($label, $user)
+	{
+		if (empty($user->admin)) {
+			return '';
+		}
+		$custom = trim(getDolGlobalString('ONBOARDING_HOME_YAML')) !== '';
+		$back = isset($_SERVER['REQUEST_URI']) ? '&backtopage='.urlencode((string) $_SERVER['REQUEST_URI']) : '';
+		$href = dol_buildpath('/onboarding/admin/setup.php', 1).'?action=homereset&token='.newToken().$back;
+		return '<a class="butAction" style="margin:0 .4em .4em 0" href="'.dol_escape_htmltag($href).'"'.($custom ? ' onclick="return confirm(\'Replace the home page layout with the CGW default?\')"' : '').' title="'.($custom ? 'The layout was changed on the setup page' : 'Already the CGW default layout').'"><i class="fas fa-undo paddingright"></i>'.dol_escape_htmltag($label).'</a>';
 	}
 
 	/**

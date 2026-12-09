@@ -185,7 +185,7 @@ $sections = array(
 		'ONBOARDING_AGREEMENT_TEXT' => array('Membership agreement (no GitHub)', 'area', 'Used only when the address above is empty.'),
 	),
 	'CGW home page' => array(
-		'ONBOARDING_HOME_YAML' => array('Layout', 'area', 'What the CGW home page (top menu CGW) shows, in YAML. The comments at the top of the text explain every option. Reset layout (at the top of this page) goes back to the recommended one.'),
+		'ONBOARDING_HOME_YAML' => array('Layout', 'area', 'What the CGW home page (top menu CGW) shows, in YAML. The comments at the top of the text explain every option. Reset homepage (at the top of this page, and on the CGW home page) goes back to the CGW default.'),
 		'ONBOARDING_HIDE_TOPMENUS' => array('Hide top menus', 'text', 'Top menus to hide for everyone, by code, separated by commas: billing (Billing | Payment), commercial, hrm, products, project, accountancy, ecm, agenda, ticket, tools, home. For a menu whose module must stay on, such as Invoices, which Accounting needs. The pages still open from their addresses; turning a module off is the way to remove one.'),
 	),
 	'Security' => array(
@@ -297,11 +297,15 @@ if (in_array($action, array('homeeveryone', 'homeoff', 'homereset'), true)) {
 			dolibarr_del_const($db, 'MAIN_LANDING_PAGE', $conf->entity);
 		}
 		setEventMessages('Logging in opens Dolibarr\'s own home page again. The CGW home page stays in the top menu.', null);
+	} elseif (trim(getDolGlobalString('ONBOARDING_HOME_YAML')) === '') {
+		setEventMessages('The CGW home page already has the CGW default layout. Nothing was changed.', null);
 	} else {
 		dolibarr_del_const($db, 'ONBOARDING_HOME_YAML', $conf->entity);
-		setEventMessages('The CGW home page layout is back to the recommended one.', null);
+		setEventMessages('The CGW home page layout is back to the CGW default.', null);
 	}
-	header('Location: '.$_SERVER['PHP_SELF']);
+	// Reset homepage on the CGW home page comes back there.
+	$back = onboarding_back();
+	header('Location: '.($back !== '' ? $back : $_SERVER['PHP_SELF']));
 	exit;
 }
 if ($action == 'discordtest') {
@@ -378,16 +382,15 @@ $landing = getDolGlobalString('MAIN_LANDING_PAGE') === OnboardingHome::LANDING;
 $custom = trim(getDolGlobalString('ONBOARDING_HOME_YAML')) !== '';
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre"><td>CGW home page</td></tr>';
-print '<tr class="oddeven"><td><span class="opacitymedium">'.($landing ? 'Everyone lands on the CGW home page after logging in.' : 'Logging in opens Dolibarr\'s own home page; the CGW home page is in the top menu (CGW).').' The layout is '.($custom ? 'your own (CGW home page, below).' : 'the recommended one.').'</span><br>';
+print '<tr class="oddeven"><td><span class="opacitymedium">'.($landing ? 'Everyone lands on the CGW home page after logging in.' : 'Logging in opens Dolibarr\'s own home page; the CGW home page is in the top menu (CGW).').' The layout is '.($custom ? 'your own (CGW home page, below).' : 'the CGW default.').'</span><br>';
 print '<a class="butAction" href="'.dol_buildpath('/onboarding/home.php', 1).'?mainmenu=cgw">Open the CGW home page</a> ';
 if ($landing) {
 	print '<a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=homeoff&token='.newToken().'">Stop opening it after login</a> ';
 } else {
 	print '<a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=homeeveryone&token='.newToken().'">Make it everyone\'s home page</a> ';
 }
-if ($custom) {
-	print '<a class="butActionDelete" href="'.$_SERVER['PHP_SELF'].'?action=homereset&token='.newToken().'" onclick="return confirm(\'Replace your layout with the recommended one?\')">Reset layout to recommended</a>';
-}
+// Always shown: with the default layout it only says so.
+print '<a class="'.($custom ? 'butActionDelete' : 'butAction').'" href="'.$_SERVER['PHP_SELF'].'?action=homereset&token='.newToken().'"'.($custom ? ' onclick="return confirm(\'Replace your layout with the CGW default?\')"' : '').'>Reset homepage</a>';
 print '</td></tr></table><br>';
 
 $endpoint = OnboardingService::publicUrl('api.php');

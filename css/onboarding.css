@@ -20,3 +20,81 @@ li#mainmenutd_cgw .fas,
 li#mainmenutd_cgw .pictofixedwidth {
 	color: #fff !important;
 }
+
+/* Dark mode for the CGW home page only (home.php puts cgw-dark on <body>; each
+ * person picks light or dark with the toggle at its top right, dark by default).
+ * The colours are Dolibarr's own dark mode (theme eldy, THEME_DARKMODEENABLED). */
+@media not print {
+	body.cgw-dark {
+		--colorbackhmenu1: #3d3e40;
+		--colorbackvmenu1: #2b2c2e;
+		--colorbacktitle1: #3b3c3e;
+		--colorbacktabcard1: #1d1e20;
+		--colorbacktabactive: rgb(220,220,220);
+		--colorbacklineimpair1: #38393d;
+		--colorbacklineimpair2: #2b2d2f;
+		--colorbacklinepair1: #38393d;
+		--colorbacklinepair2: #2b2d2f;
+		--colorbacklinepairhover: #2b2d2f;
+		--colorbacklinepairchecked: #0e5ccd;
+		--colorbackbody: #1d1e20;
+		--colorbackmobilemenu: #080808;
+		--colorbackgrey: #0f0f0f;
+		--tooltipbgcolor: #2b2d2f;
+		--colortexttitlenotab: rgb(220,220,220);
+		--colortexttitlenotab2: rgb(220,220,220);
+		--colortexttitle: rgb(220,220,220);
+		--colortext: rgb(220,220,220);
+		--colortextlink: #4390dc;
+		--colortexttitlelink: #4390dc;
+		--colortextbackhmenu: rgb(220,220,220);
+		--colortextbackvmenu: rgb(220,220,220);
+		--tooltipfontcolor: rgb(220,220,220);
+		--listetotal: rgb(245, 83, 158);
+		--inputbackgroundcolor: rgb(70, 70, 70);
+		--inputbackgroundcolordisabled: rgb(60, 60, 60);
+		--inputcolordisabled: rgb(140, 140, 140);
+		--inputbordercolor: rgb(220,220,220);
+		--oddevencolor: rgb(220,220,220);
+		--colorboxstatsborder: rgb(65,100,138);
+		--dolgraphbg: #1d1e20;
+		--fieldrequiredcolor: #fff;
+		--colortextbacktab: rgb(220,220,220);
+		--colorboxiconbg: rgb(36,38,39);
+		--refidnocolor: rgb(220,220,220);
+		--tableforfieldcolor: rgb(220,220,220);
+		--amountremaintopaycolor: rgb(252,84,91);
+		--amountpaymentcomplete: rgb(101,184,77);
+		--amountremaintopaybackcolor: rgb(245,130,46);
+		--tablevalidbgcolor: rgb(80, 64, 33);
+		--colorblack: #fff;
+		--colorwhite: #000;
+		--colorwhitelight: #333;
+		--colortopbordertitle1: #55575b;
+		color: #bbb;
+		background-color: #1d1e20;
+	}
+	body.cgw-dark button {
+		color: #bbb;
+	}
+	body.cgw-dark .side-nav,
+	body.cgw-dark .side-nav-vert {
+		border-color: #444 !important;
+		box-shadow: none;
+	}
+	body.cgw-dark div.ui-tooltip.mytooltip {
+		border: 1px solid #bbb !important;
+	}
+	body.cgw-dark .cgw-tile:hover {
+		background: #2b2d2f;
+	}
+}
+.cgw-theme-toggle {
+	display: inline-block;
+	margin-left: 1em;
+	padding: .2em .6em;
+	border: 1px solid var(--colortopbordertitle1, #ccc);
+	border-radius: 1em;
+	text-decoration: none !important;
+	white-space: nowrap;
+}
