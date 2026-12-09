@@ -1132,6 +1132,9 @@ Update the module from the setup page. The CGW home page changes:
   CGW default, or says it already is. The setup page's button has the same name and is now
   always shown.
 - The setup button is now **CGW setup**.
+- When the CGW home page is the landing page, the site's own address (`/`) opens it at any
+  time, not only right after logging in. The **Home** top menu still opens Dolibarr's own home
+  page. (This uses a new hook, so the Update must turn the module off and on, as it does.)
 
 A layout saved on the setup page keeps its own buttons: add `- Reset homepage: reset`, or press
 Reset homepage on the setup page to take the new default.
