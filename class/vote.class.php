@@ -634,8 +634,13 @@ class OnboardingVote
 		if (!$voters) {
 			return 'Nobody would get it: no full member in good standing joined 30 days before the meeting.';
 		}
-		$this->db->query("UPDATE ".$this->db->prefix()."onboarding_vote SET status = 'noticed', notice_at = '".$this->db->idate($now)."' WHERE rowid = ".((int) $v->rowid)." AND status = 'draft'");
-		$n = $this->queue($v, 'notice', $voters);
+		// Only the press that moves the vote out of draft sends: two officers pressing at once
+		// must not email the members or post in the voting channel twice.
+		$claim = $this->db->query("UPDATE ".$this->db->prefix()."onboarding_vote SET status = 'noticed', notice_at = '".$this->db->idate($now)."' WHERE rowid = ".((int) $v->rowid)." AND status = 'draft'");
+		if (!$claim || $this->db->affected_rows($claim) < 1) {
+			return 'The notice has already gone out.';
+		}
+		$n =$this->queue($v, 'notice', $voters);
 		if ($this->announceNotice($v)) {
 			$this->tellOfficers($v, 'done', array('text' => $by.' sent the notice to '.$n.' members. It is posted in the voting channel on Discord, with a thread to discuss each bylaw question.'));
 			return 'The notice is going out to '.$n.' members. It is posted in the voting channel on Discord.';
