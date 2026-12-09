@@ -611,8 +611,8 @@ see.
 What it shows is a YAML layout on the setup page (CGW home page); the comments at the top
 of it explain every option (sections of attention, numbers, a list, links, or any Dolibarr
 home widget, half or full width). Mistakes are named, with their line, when it is saved and
-on the page. It starts as the recommended layout in `home.default.yaml`; **Reset layout to
-recommended** at the top of the setup page goes back to it, and an unchanged layout follows
+on the page. It starts as the recommended layout in `home.default.yaml`; **Reset homepage**
+(top of the setup page, and a CGW home page button) goes back to it, and an unchanged layout follows
 improvements to the default.
 
 The CGW top menu's left side has the CGW home page, Dolibarr's Setup, Admin Tools and Users
@@ -1116,12 +1116,28 @@ sheet). The CGW home page changes:
 - Upcoming trainings and Deadlines are left out when empty (`empty: show` keeps a list).
 - A half-width section stays half wide when it is alone on its row (Bank accounts).
 
-A layout saved on the setup page keeps its own sections; **Reset layout to recommended** takes
-the new ones.
+A layout saved on the setup page keeps its own sections; **Reset homepage** takes the new ones.
 
 New setting **Hide top menus** (CGW home page section): top menu codes to hide for everyone,
 e.g. `billing` for Billing | Payment, whose Invoices and Taxes modules must stay on for
 Accounting.
+
+### Updating to 0.35
+
+Update the module from the setup page. The CGW home page changes:
+
+- It is dark by default. The **Light** / **Dark** toggle at its top right switches it for
+  that person only (a user setting, kept across devices); the rest of Dolibarr is unchanged.
+- **Reset homepage** (Quick links, Reminders and setup; admins) puts the layout back to the
+  CGW default, or says it already is. The setup page's button has the same name and is now
+  always shown.
+- The setup button is now **CGW setup**.
+- When the CGW home page is the landing page, the site's own address (`/`) opens it at any
+  time, not only right after logging in. The **Home** top menu still opens Dolibarr's own home
+  page. (This uses a new hook, so the Update must turn the module off and on, as it does.)
+
+A layout saved on the setup page keeps its own buttons: add `- Reset homepage: reset`, or press
+Reset homepage on the setup page to take the new default.
 
 ### Updating to 0.33
 

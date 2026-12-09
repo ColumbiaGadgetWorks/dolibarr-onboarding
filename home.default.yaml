@@ -25,6 +25,8 @@
 #                     for them (admin pages and scheduled jobs: admins only).
 #                     "- Update module: update" is the green Update from GitHub
 #                     button (admins only).
+#                     "- Reset homepage: reset" puts this layout back to the
+#                     CGW default (admins only; says so if it already is).
 #   show: widget      any Dolibarr home page widget by its file name,
 #                     e.g. box_comptes.php (bank balances)
 #
@@ -55,7 +57,8 @@ sections:
       - Deadline reminders: /custom/onboarding/deadlines.php
       - Email approval: /custom/onboarding/mailgate.php
       - Scheduled jobs: /cron/list.php
-      - Onboarding setup: /custom/onboarding/admin/setup.php
+      - CGW setup: /custom/onboarding/admin/setup.php
+      - Reset homepage: reset
       - Update module: update
 
   - title: Members
