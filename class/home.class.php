@@ -355,14 +355,61 @@ class OnboardingHome
 					$out .= $this->updateButton((string) $label, $user);
 					continue;
 				}
+				// "address | fa-icon" picks the icon; else one is chosen from the address.
+				$icon = '';
+				if (preg_match('/^(.*?)\s+\|\s+(fa-[a-z0-9-]+)$/', $url, $m)) {
+					$url = $m[1];
+					$icon = $m[2];
+				}
 				if (!preg_match('#^(https?://|/)#', $url)) {
 					continue;
 				}
+				if ($icon === '') {
+					$icon = self::linkIcon($url);
+				}
 				$href = strpos($url, '/') === 0 ? DOL_URL_ROOT.$url : $url;
-				$out .= '<a class="butAction" style="margin:0 .4em .4em 0" href="'.dol_escape_htmltag($href).'">'.dol_escape_htmltag((string) $label).'</a>';
+				$out .= '<a class="butAction" style="margin:0 .4em .4em 0" href="'.dol_escape_htmltag($href).'"><i class="fas '.$icon.' paddingright"></i>'.dol_escape_htmltag((string) $label).'</a>';
 			}
 		}
 		return $out;
+	}
+
+	/** Quick link icons by address (the first part that matches wins). */
+	const LINK_ICONS = array(
+		'/adherents/card.php?action=create' => 'fa-user-plus',
+		'/adherents/' => 'fa-users',
+		'/onboarding/applicants.php' => 'fa-clipboard-list',
+		'/onboarding/payments.php' => 'fa-question-circle',
+		'/onboarding/mailgate.php' => 'fa-envelope',
+		'/onboarding/trainings.php' => 'fa-graduation-cap',
+		'/onboarding/purchases.php' => 'fa-shopping-cart',
+		'/onboarding/deadlines.php' => 'fa-bell',
+		'/onboarding/filings.php' => 'fa-file-signature',
+		'/onboarding/reconcile.php' => 'fa-balance-scale',
+		'/onboarding/votes.php' => 'fa-vote-yea',
+		'/onboarding/security.php' => 'fa-shield-alt',
+		'/onboarding/attention.php' => 'fa-exclamation-circle',
+		'/onboarding/admin/setup.php' => 'fa-cog',
+		'/compta/bank/' => 'fa-university',
+		'/cron/' => 'fa-clock',
+		'/comm/action/' => 'fa-calendar-alt',
+		'/ecm/' => 'fa-folder-open',
+		'/projet/' => 'fa-project-diagram',
+		'/knowledgemanagement/' => 'fa-book',
+	);
+
+	/**
+	 * @param string $url Quick link address
+	 * @return string Font Awesome icon class
+	 */
+	private static function linkIcon($url)
+	{
+		foreach (self::LINK_ICONS as $part => $icon) {
+			if (strpos($url, $part) !== false) {
+				return $icon;
+			}
+		}
+		return preg_match('#^https?://#', $url) ? 'fa-external-link-alt' : 'fa-link';
 	}
 
 	/**
@@ -384,7 +431,7 @@ class OnboardingHome
 		$newer = $latest !== '' && version_compare($latest, OnboardingSelfUpdate::installed(), '>');
 		$setup = dol_buildpath('/onboarding/admin/setup.php', 1);
 		$style = 'margin:0 .4em .4em 0;background:#2d6a4f;border-color:#2d6a4f;color:#fff';
-		$text = dol_escape_htmltag($label).($newer ? ' to '.dol_escape_htmltag($latest) : '');
+		$text = '<i class="fas fa-sync-alt paddingright"></i>'.dol_escape_htmltag($label).($newer ? ' to '.dol_escape_htmltag($latest) : '');
 		if (OnboardingSelfUpdate::cannotWrite() !== '') {
 			return '<a class="butAction" style="'.$style.'" href="'.$setup.'#module-updates">'.$text.'</a>';
 		}

@@ -15,6 +15,9 @@
 #                     (limit: how many lines, default 8)
 #   show: links       "- Label: address" lines; addresses start at Dolibarr's
 #                     root (/adherents/list.php) or are full links (https://...).
+#                     Each button gets an icon picked from its address; to
+#                     choose one, end the line with " | fa-name", any Font
+#                     Awesome 5 icon (- Wiki: https://... | fa-book).
 #                     "- Update module: update" is the green Update from GitHub
 #                     button (admins only).
 #   show: widget      any Dolibarr home page widget by its file name,
@@ -52,7 +55,7 @@ sections:
   - title: Quick links
     show: links
     links:
-      - Members: /adherents/list.php?statut=1
+      - List members: /adherents/list.php?statut=1
       - New member: /adherents/card.php?action=create
       - Onboarding: /custom/onboarding/applicants.php
       - Unmatched payments: /custom/onboarding/payments.php

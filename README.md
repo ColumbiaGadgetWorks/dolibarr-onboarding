@@ -1103,6 +1103,13 @@ With a **Voting channel ID** set as well, member votes (see Member votes) run on
 - Ballots on Discord go out with the 15-minute job, at most 40 a run (5 when the vote panel
   is open), so a large roll takes a few runs; emails go out as before.
 
+### Updating to 0.34
+
+Nothing to do. The CGW home page's quick links get icons, the Members button is now
+**List members**, and a half-width section stays half wide when it is alone on its row (Bank
+accounts). A layout saved on the setup page keeps its own button names; **Reset layout to
+recommended** takes the new ones.
+
 ### Updating to 0.33
 
 Nothing to do in Dolibarr. Make the voting channel (members may view it and send messages in
