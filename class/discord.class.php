@@ -547,7 +547,12 @@ class OnboardingDiscord
 		$m = $this->member($row->email);
 		$name = $m ? trim($m->firstname.' '.$m->lastname) : $row->email;
 		// Close this question first, so the decision's own close() leaves its message to the Worker.
-		$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'deciding' WHERE status = 'open' AND rowid = ".((int) $row->rowid));
+		// Only the press that moves it from open to deciding runs the action: a double tap or a
+		// Discord retry arriving at the same time finds no open row and stops here.
+		$claim = $this->db->query("UPDATE ".$p."onboarding_discord SET status = 'deciding' WHERE status = 'open' AND rowid = ".((int) $row->rowid));
+		if (!$claim || $this->db->affected_rows($claim) < 1) {
+			return array('ok' => true, 'text' => 'Already being handled.', 'final' => true);
+		}
 		$text = '';
 		if ($row->kind == 'purchase' && in_array($action, array('approve', 'reject'), true)) {
 			dol_include_once('/onboarding/class/purchase.class.php');
