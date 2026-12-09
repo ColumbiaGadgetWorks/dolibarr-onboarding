@@ -1041,6 +1041,22 @@ alerts also go to Discord, through the website's bot:
   for an email. Only the person asked can press them. Once it is decided, by Discord or by
   the email link, the message says what happened and the buttons go.
 - **Alerts** (see Alerts) go to one private thread, Alerts, with the people alerts go to.
+- **Trainers**: "Will you be there?" (I'll be there / I can't make it, which asks for an
+  optional word to the trainees first), "Another booking" and the day's list (I can't make
+  it any more), and after a session "How did it go?" (Showed up, I trained them / Did not
+  show up / Other, with a comment for the secretary). A tool training class's list comes
+  with "Everyone listed was trained" and a list to pick who was (up to 25 people).
+- **Free classes**: the instructor's (and the class maker's) list the day before, with
+  "Everyone came" and a list to pick who came, answered after the class starts; it closes 3
+  days after the class.
+- **Deadline reminders** and their escalations, with **Mark complete**.
+- **The yearly access review**, with the whole checklist attached and **Access review done**.
+- **Yearly filings**: the treasurer's (and the board's, near the due date) steps, with a
+  button to their own filing page; uploads and "filed" stay on that page.
+
+A question settled some other way (the email's link, a page in Dolibarr, the session
+passing) loses its buttons within 15 minutes, with what happened. Emails to trainees, class
+attendees and other members stay email.
 
 Who is who: **Discord user ID** on the member card (right-click the person in Discord, Copy
 User ID; needs Developer Mode). When it is empty, the website looks up their **Discord
@@ -1062,7 +1078,12 @@ permissions. The channel itself should let members read but not send messages or
 threads; the bot needs View, Send Messages, Create Private Threads, Send Messages in Threads,
 Manage Threads, Embed Links and Attach Files there.
 
-Member votes stay on email: ballots are secret.
+Member votes stay on email for now.
+
+### Updating to 0.32
+
+Nothing to do: the new questions use the same table and settings. While **Only these
+people, for now** lists anyone, nobody else is asked on Discord.
 
 ### Updating to 0.29
 

@@ -634,11 +634,111 @@ class OnboardingFreeClass
 					foreach ($people as $i => $s) {
 						$list .= ($i + 1).'. '.trim($s->firstname.' '.$s->lastname).' <'.$s->email.'>'.($s->fk_adherent ? ' (member)' : '')."\n";
 					}
-					$this->svc->mail(implode(',', $to), 'Class list: '.$c->title, $c->title." is on ".$this->when($c).".\n\n".count($people)." of ".((int) $c->seats)." seats are taken:\n\n".($list !== '' ? $list : "(nobody yet)\n")."\nAfterwards, tick who came on the class's page in Dolibarr (Members, Free classes).");
+					$text = $c->title." is on ".$this->when($c).".\n\n".count($people)." of ".((int) $c->seats)." seats are taken:\n\n".($list !== '' ? $list : "(nobody yet)\n");
+					$rest = array();
+					foreach ($to as $e) {
+						if (!$this->rosterOnDiscord($c, $e, $text, $people)) {
+							$rest[] = $e;
+						}
+					}
+					if ($rest) {
+						$this->svc->mail(implode(',', $rest), 'Class list: '.$c->title, $text."\nAfterwards, tick who came on the class's page in Dolibarr (Members, Free classes).");
+					}
 				}
 			}
 		}
 		return 'free classes: '.$reminded.' reminders, '.$done.' done';
+	}
+
+	/** Days after a free class that "Who came?" stays on Discord. */
+	const CAME_DAYS = 3;
+
+	/**
+	 * The class list on Discord, with "Who came?" to answer after the class.
+	 *
+	 * @param object $c Class
+	 * @param string $email The instructor, or whoever made the class
+	 * @param string $text The list
+	 * @param object[] $people Sign-ups
+	 * @return bool Asked on Discord, and no email is wanted as well
+	 */
+	private function rosterOnDiscord($c, $email, $text, $people)
+	{
+		dol_include_once('/onboarding/class/discord.class.php');
+		if (!OnboardingDiscord::on()) {
+			return false;
+		}
+		$page = dol_buildpath('/onboarding/freeclasses.php', 2).'?id='.((int) $c->rowid);
+		$buttons = array();
+		$select = null;
+		if ($people && count($people) <= 25) {
+			$text .= "\nAfter the class, say who came: \"Everyone came\", or pick them in the list.";
+			$buttons[] = array('action' => 'all', 'label' => 'Everyone came', 'style' => 'success');
+			$options = array();
+			foreach ($people as $s) {
+				$n = trim($s->firstname.' '.$s->lastname);
+				$options[] = array('value' => (string) $s->rowid, 'label' => dol_trunc($n !== '' ? $n : (string) $s->email, 95, 'right', 'UTF-8', 1));
+			}
+			$select = array('action' => 'came', 'placeholder' => 'Who came?', 'min' => 0, 'max' => count($options), 'options' => $options);
+		} else {
+			$text .= "\nAfterwards, tick who came on the class's page in Dolibarr (Members, Free classes).";
+		}
+		list($card, $files) = OnboardingDiscord::textCard('Class list: '.$c->title, $text, $page, $buttons, 'class-list.txt');
+		if ($select) {
+			$card['select'] = $select;
+		}
+		$discord = new OnboardingDiscord($this->db, $this->svc);
+		return $discord->instead('fclass', (int) $c->rowid, $email, 'Class list: '.$c->title, $card, $files);
+	}
+
+	/**
+	 * "Who came?" answered on Discord.
+	 *
+	 * @param object $row The question (fk_object: the class)
+	 * @param string $action all or came
+	 * @param string $reason Unused
+	 * @param string[] $values Sign-ups picked
+	 * @param string $name Who
+	 * @return array{ok:bool,text:string}
+	 */
+	public function discordDecide($row, $action, $reason, $values, $name)
+	{
+		$c = $this->fetch((int) $row->fk_object);
+		if (!$c || $c->status == 'cancelled') {
+			return array('ok' => false, 'text' => 'This class was cancelled.');
+		}
+		if (!in_array($action, array('all', 'came'), true)) {
+			return array('ok' => false, 'text' => 'That button does not belong here.');
+		}
+		if (OnboardingService::now() < $c->start) {
+			return array('ok' => false, 'text' => 'Say who came once the class has started. Nothing was saved.');
+		}
+		$came = 0;
+		$people = $this->signups((int) $c->rowid);
+		foreach ($people as $s) {
+			$yes = $action == 'all' || in_array((string) $s->rowid, $values, true);
+			$this->setAttended((int) $s->rowid, $yes);
+			$came += $yes ? 1 : 0;
+		}
+		dol_include_once('/onboarding/class/discord.class.php');
+		(new OnboardingDiscord($this->db, $this->svc))->close('fclass', (int) $c->rowid, 'Who came was saved by '.$name.'.');
+		return array('ok' => true, 'text' => 'Saved: '.$came.' of '.count($people).' came. Thank you.');
+	}
+
+	/**
+	 * @param object $row An open question on Discord
+	 * @return string '' while it stands, else what happened
+	 */
+	public function discordOpen($row)
+	{
+		$c = $this->fetch((int) $row->fk_object);
+		if (!$c || $c->status == 'cancelled') {
+			return 'The class was cancelled.';
+		}
+		if (OnboardingService::now() > self::endsAt($c->start, $c->minutes) + self::CAME_DAYS * 86400) {
+			return 'Closed. Tick who came on the class\'s page in Dolibarr if it is not done yet.';
+		}
+		return '';
 	}
 
 	/**

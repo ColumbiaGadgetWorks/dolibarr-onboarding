@@ -164,6 +164,15 @@ class OnboardingCron
 			return 1;
 		}
 		$booking->svc->alertClear('cron-freeclasses', 'The free class job runs cleanly again.');
+		// Discord questions settled some other way (an email link, a page in Dolibarr) lose their buttons.
+		dol_include_once('/onboarding/class/discord.class.php');
+		if (OnboardingDiscord::on()) {
+			try {
+				$this->output .= '; '.(new OnboardingDiscord($this->db, $booking->svc))->sweep();
+			} catch (Throwable $e) {
+				dol_syslog('Onboarding: Discord sweep failed: '.$e->getMessage(), LOG_WARNING);
+			}
+		}
 		return 0;
 	}
 

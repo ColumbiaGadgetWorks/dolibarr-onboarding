@@ -276,7 +276,8 @@ if ($action == 'discorddecide') {
 		isset($in['token']) ? (string) $in['token'] : '',
 		isset($in['user']) ? (string) $in['user'] : '',
 		isset($in['action']) ? (string) $in['action'] : '',
-		isset($in['reason']) ? (string) $in['reason'] : ''
+		isset($in['reason']) ? (string) $in['reason'] : '',
+		isset($in['values']) && is_array($in['values']) ? $in['values'] : array()
 	));
 }
 

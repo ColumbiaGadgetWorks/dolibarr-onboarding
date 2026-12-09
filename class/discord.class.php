@@ -15,6 +15,14 @@
  *
  * Alerts go to one private thread, "Alerts", with the people alerts go to.
  *
+ * Besides purchases and held emails, the same private threads carry what the
+ * other emails ask of the board and the trainers (HANDLERS below): a trainer's
+ * "will you be there?" and "how did it go?", the list of a tool training class or
+ * a free class, a deadline reminder, the yearly access review, the treasurer's
+ * filing steps. Each kind's class answers the press (discordDecide) and says when
+ * a question was settled some other way, by email link or in Dolibarr
+ * (discordOpen); sweep() asks it every 15 minutes and closes those.
+ *
  * Who is who on Discord: the "Discord user ID" field on the member card. When it
  * is empty, the Worker looks the member's "Discord handle" up in the server and
  * the id it finds is kept on the card.
@@ -39,6 +47,24 @@ class OnboardingDiscord
 	const MAX_FILE = 8000000;
 	/** Most bytes of files sent with one request. */
 	const MAX_TOTAL = 20000000;
+	/** Longest text put on a card; longer text is attached as a file as well. */
+	const MAX_TEXT = 3500;
+
+	/**
+	 * The other kinds of question: the class that answers them, as [file, class].
+	 * Each has discordDecide($row, $action, $reason, $values, $name), returning
+	 * {ok, text}, and discordOpen($row), returning '' while the question still
+	 * stands or the words to close it with.
+	 */
+	const HANDLERS = array(
+		'booking' => array('/onboarding/class/booking.class.php', 'OnboardingBooking'),
+		'bkafter' => array('/onboarding/class/booking.class.php', 'OnboardingBooking'),
+		'tclass' => array('/onboarding/class/booking.class.php', 'OnboardingBooking'),
+		'fclass' => array('/onboarding/class/freeclass.class.php', 'OnboardingFreeClass'),
+		'task' => array('/onboarding/class/deadline.class.php', 'OnboardingDeadlines'),
+		'review' => array('/onboarding/class/security.class.php', 'OnboardingSecurity'),
+		'filing' => array('/onboarding/class/filing.class.php', 'OnboardingFiling'),
+	);
 
 	/** @var DoliDB */
 	public $db;
@@ -185,7 +211,8 @@ class OnboardingDiscord
 			return null;
 		}
 		require_once DOL_DOCUMENT_ROOT.'/core/lib/geturl.lib.php';
-		$r = getURLContent($base.'/api/discord/notify', 'POSTALREADYFORMATED', json_encode($payload), 1, array('Content-Type: application/json', 'X-Onboarding-Key: '.$key), array('http', 'https'), 2);
+		// ONBOARDING_DISCORD_URL (no setup field) sends only this elsewhere: the sandbox tests use it.
+		$r = getURLContent(getDolGlobalString('ONBOARDING_DISCORD_URL', $base.'/api/discord/notify'), 'POSTALREADYFORMATED', json_encode($payload), 1, array('Content-Type: application/json', 'X-Onboarding-Key: '.$key), array('http', 'https'), 2);
 		$code = isset($r['http_code']) ? (int) $r['http_code'] : 0;
 		$json = isset($r['content']) ? json_decode((string) $r['content'], true) : null;
 		if ($code == 200 && is_array($json) && !empty($json['ok'])) {
@@ -230,11 +257,13 @@ class OnboardingDiscord
 	/**
 	 * Ask one person on Discord.
 	 *
-	 * @param string $kind purchase or mail
-	 * @param int $id The purchase request or held email
+	 * @param string $kind purchase, mail, test, or one of HANDLERS
+	 * @param int $id The purchase request, held email, booking, task...
 	 * @param string $email Who is asked
 	 * @param string $threadName Name of their private thread
-	 * @param array<string,mixed> $card title, url, description, fields [{name, value}], buttons [{action, label, style, reason}], color
+	 * @param array<string,mixed> $card title, url, description, fields [{name, value}], color,
+	 *   buttons [{action, label, style, reason} or {label, url} for a link],
+	 *   select {action, placeholder, min, max, options [{value, label, description, default}]}
 	 * @param array<int,array{path:string,name:string,mime:string}> $files Attachments
 	 * @return bool Asked (false: not on Discord, or Discord did not take it)
 	 */
@@ -286,9 +315,23 @@ class OnboardingDiscord
 		$p = $this->db->prefix();
 		$where = "status = 'open' AND kind = '".$this->db->escape($kind)."' AND fk_object = ".((int) $id).($email !== '' ? " AND email = '".$this->db->escape(OnboardingService::cleanEmail($email))."'" : '');
 		$res = $this->db->query("SELECT rowid, thread_id, message_id FROM ".$p."onboarding_discord WHERE ".$where);
+		$rows = array();
+		while ($res && ($o = $this->db->fetch_object($res))) {
+			$rows[] = $o;
+		}
+		return $this->closeRows($rows, $text);
+	}
+
+	/**
+	 * @param object[] $rows Questions (rowid, thread_id, message_id)
+	 * @param string $text What happened
+	 * @return int How many were closed
+	 */
+	private function closeRows($rows, $text)
+	{
 		$items = array();
 		$ids = array();
-		while ($res && ($o = $this->db->fetch_object($res))) {
+		foreach ($rows as $o) {
 			$ids[] = (int) $o->rowid;
 			if ($o->thread_id && $o->message_id) {
 				$items[] = array('thread_id' => $o->thread_id, 'message_id' => $o->message_id, 'text' => $text);
@@ -297,11 +340,134 @@ class OnboardingDiscord
 		if (!$ids) {
 			return 0;
 		}
-		$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'done', result = '".$this->db->escape(dol_trunc($text, 250, 'right', 'UTF-8', 1))."', date_done = '".$this->db->idate(OnboardingService::now())."' WHERE rowid IN (".implode(',', $ids).")");
+		$this->db->query("UPDATE ".$this->db->prefix()."onboarding_discord SET status = 'done', result = '".$this->db->escape(dol_trunc($text, 250, 'right', 'UTF-8', 1))."', date_done = '".$this->db->idate(OnboardingService::now())."' WHERE status = 'open' AND rowid IN (".implode(',', $ids).")");
 		if ($items && self::on()) {
 			$this->post(array('type' => 'close', 'items' => $items));
 		}
 		return count($ids);
+	}
+
+	/**
+	 * @param string $kind One of HANDLERS
+	 * @return object|null The class that answers that kind
+	 */
+	private function handler($kind)
+	{
+		if (!isset(self::HANDLERS[$kind])) {
+			return null;
+		}
+		list($file, $class) = self::HANDLERS[$kind];
+		dol_include_once($file);
+		return class_exists($class) ? new $class($this->db, $this->svc) : null;
+	}
+
+	/**
+	 * Close the questions that were settled some other way (an email link, a page
+	 * in Dolibarr, time running out), so nobody presses a button that no longer
+	 * means anything. Run by the 15-minute job.
+	 *
+	 * @return string Summary
+	 */
+	public function sweep()
+	{
+		$p = $this->db->prefix();
+		$kinds = array();
+		foreach (array_keys(self::HANDLERS) as $k) {
+			$kinds[] = "'".$this->db->escape($k)."'";
+		}
+		$res = $this->db->query("SELECT rowid, kind, fk_object, email, thread_id, message_id, datec FROM ".$p."onboarding_discord WHERE status = 'open' AND kind IN (".implode(',', $kinds).") ORDER BY rowid");
+		$open = array();
+		while ($res && ($o = $this->db->fetch_object($res))) {
+			$open[] = $o;
+		}
+		$closed = 0;
+		$handlers = array();
+		foreach ($open as $o) {
+			if (!isset($handlers[$o->kind])) {
+				$handlers[$o->kind] = $this->handler($o->kind);
+			}
+			$text = $handlers[$o->kind] ? (string) $handlers[$o->kind]->discordOpen($o) : 'No longer asked.';
+			if ($text !== '') {
+				$closed += $this->closeRows(array($o), $text);
+			}
+		}
+		return 'discord: '.$closed.' of '.count($open).' open questions closed';
+	}
+
+	/**
+	 * A card from an email's subject and text: the text on the card, and as a file
+	 * too when it is too long for one.
+	 *
+	 * @param string $title Title
+	 * @param string $text Text
+	 * @param string $url Where the title links to
+	 * @param array<int,array<string,mixed>> $buttons Buttons
+	 * @param string $fileName Name of the file with the whole text
+	 * @return array{0:array<string,mixed>,1:array<int,array<string,string>>} Card and files
+	 */
+	public static function textCard($title, $text, $url, $buttons, $fileName = 'details.txt')
+	{
+		$text = trim(preg_replace("/\n{3,}/", "\n\n", str_replace("\r", '', (string) $text)));
+		$files = array();
+		if (dol_strlen($text) > self::MAX_TEXT) {
+			$files[] = array('content' => $text, 'name' => $fileName, 'mime' => 'text/plain');
+			$cut = dol_substr($text, 0, self::MAX_TEXT);
+			$at = strrpos($cut, "\n");
+			$text = ($at > self::MAX_TEXT / 2 ? substr($cut, 0, $at) : $cut)."\n\n... the whole text is in ".$fileName.'.';
+		}
+		$card = array('title' => dol_trunc($title, 250, 'right', 'UTF-8', 1), 'description' => $text, 'color' => 0x2f6fb0, 'buttons' => $buttons);
+		if ($url !== '') {
+			$card['url'] = $url;
+		}
+		return array($card, $files);
+	}
+
+	/**
+	 * An email's text for Discord: each "Label:" line followed by one of the email's
+	 * own links is left out, because the card has a button for it instead.
+	 *
+	 * @param string $text Email text with {placeholders}, before they are filled in
+	 * @return string
+	 */
+	public static function withoutLinks($text)
+	{
+		$text = preg_replace('/(^|\n)[^\n]*:[ \t]*\n\{link[a-z_]*\}[ \t]*(?=\n|$)/', '$1', (string) $text);
+		return preg_replace('/(^|\n)\{link[a-z_]*\}[ \t]*(?=\n|$)/', '$1', $text);
+	}
+
+	/**
+	 * An email's finished text for Discord: each "Label:" line followed by a line
+	 * that is only a link is left out, with that link; the card links there instead.
+	 *
+	 * @param string $text Email text
+	 * @return string
+	 */
+	public static function withoutUrls($text)
+	{
+		$text = preg_replace('#(^|\n)[^\n]*:[ \t]*\n[ \t]*https?://\S+[ \t]*(?=\n|$)#', '$1', str_replace("\r", '', (string) $text));
+		return preg_replace('#(^|\n)[ \t]*https?://\S+[ \t]*(?=\n|$)#', '$1', $text);
+	}
+
+	/**
+	 * Ask on Discord in place of an email: what the classes call before mailing.
+	 * Any earlier question of the same kind about the same thing to the same
+	 * person is closed first, so the newest message is the one with buttons.
+	 *
+	 * @param string $kind One of HANDLERS
+	 * @param int $id What it is about
+	 * @param string $email Who
+	 * @param string $threadName Thread name
+	 * @param array<string,mixed> $card Card
+	 * @param array<int,array<string,string>> $files Files
+	 * @return bool Asked on Discord, and email is not wanted as well: skip the email
+	 */
+	public function instead($kind, $id, $email, $threadName, $card, $files = array())
+	{
+		if (!self::on() || !self::allowed($email)) {
+			return false;
+		}
+		$this->close($kind, $id, 'Replaced by the newer message below.', $email);
+		return $this->ask($kind, $id, $email, $threadName, $card, $files) && !self::emailToo();
 	}
 
 	/**
@@ -354,11 +520,12 @@ class OnboardingDiscord
 	 *
 	 * @param string $token The question's token
 	 * @param string $userId Discord user who pressed
-	 * @param string $action approve, always or reject
-	 * @param string $reason For a rejection
+	 * @param string $action approve, always, reject, or the action of one of HANDLERS
+	 * @param string $reason For a rejection, or a comment
+	 * @param string[] $values What was picked in a list
 	 * @return array<string,mixed> ok, text for the person; error when refused
 	 */
-	public function decide($token, $userId, $action, $reason = '')
+	public function decide($token, $userId, $action, $reason = '', $values = array())
 	{
 		$p = $this->db->prefix();
 		$token = preg_replace('/[^a-f0-9]/', '', strtolower((string) $token));
@@ -380,7 +547,12 @@ class OnboardingDiscord
 		$m = $this->member($row->email);
 		$name = $m ? trim($m->firstname.' '.$m->lastname) : $row->email;
 		// Close this question first, so the decision's own close() leaves its message to the Worker.
-		$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'deciding' WHERE status = 'open' AND rowid = ".((int) $row->rowid));
+		// Only the press that moves it from open to deciding runs the action: a double tap or a
+		// Discord retry arriving at the same time finds no open row and stops here.
+		$claim = $this->db->query("UPDATE ".$p."onboarding_discord SET status = 'deciding' WHERE status = 'open' AND rowid = ".((int) $row->rowid));
+		if (!$claim || $this->db->affected_rows($claim) < 1) {
+			return array('ok' => true, 'text' => 'Already being handled.', 'final' => true);
+		}
 		$text = '';
 		if ($row->kind == 'purchase' && in_array($action, array('approve', 'reject'), true)) {
 			dol_include_once('/onboarding/class/purchase.class.php');
@@ -402,6 +574,21 @@ class OnboardingDiscord
 			$text = $gate->decide((int) $row->fk_object, $action, $name.' (Discord)');
 		} elseif ($row->kind == 'test' && in_array($action, array('approve', 'reject'), true)) {
 			$text = 'The test worked: you pressed '.($action == 'approve' ? 'Approve' : 'Reject').(trim($reason) !== '' ? ' and wrote "'.dol_trunc(trim($reason), 100, 'right', 'UTF-8', 1).'"' : '').'. Nothing else happens.';
+		} elseif (($h = $this->handler((string) $row->kind)) && preg_match('/^[a-z]{1,16}$/', $action)) {
+			$values = array_slice(array_values(array_filter(array_map('strval', (array) $values), function ($v) {
+				return preg_match('/^[\w.-]{1,64}$/', $v);
+			})), 0, 25);
+			$r = $h->discordDecide($row, $action, (string) $reason, $values, $name);
+			if (empty($r['ok'])) {
+				// Not settled (too early, or it moved on): the buttons stay, the person is told why.
+				$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'open' WHERE status = 'deciding' AND rowid = ".((int) $row->rowid));
+				$moved = $h->discordOpen($row);
+				if ($moved !== '') {
+					$this->closeRows(array($row), $moved);
+				}
+				return array('ok' => false, 'error' => 'refused', 'text' => isset($r['text']) ? (string) $r['text'] : 'Nothing changed.', 'http' => 200);
+			}
+			$text = (string) $r['text'];
 		} else {
 			$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'open' WHERE rowid = ".((int) $row->rowid));
 			return array('ok' => false, 'error' => 'action', 'text' => 'That button does not belong here.', 'http' => 400);
@@ -480,6 +667,17 @@ class OnboardingDiscord
 		}
 		foreach (array_filter(array_map('trim', explode(',', $this->svc->alertTo())), 'strlen') as $addr) {
 			$add(preg_match('/<([^>]+)>/', $addr, $mm) ? $mm[1] : $addr, 'alerts');
+		}
+		dol_include_once('/onboarding/class/booking.class.php');
+		$bk = new OnboardingBooking($this->db, $this->svc);
+		foreach ($bk->schedule()->slots() as $s) {
+			if ($s->email) {
+				$add($s->email, 'trainer');
+			}
+		}
+		dol_include_once('/onboarding/class/security.class.php');
+		foreach ((new OnboardingSecurity($this->db, $this->svc))->owners() as $e) {
+			$add($e, 'access review');
 		}
 		$rows = array();
 		foreach ($out as $email => $o) {

@@ -402,6 +402,7 @@ class OnboardingClasses
 			'link_class' => $this->bk->classLink($c),
 			'card' => dol_buildpath('/onboarding/class.php', 2).'?id='.((int) $c->rowid),
 			'org' => getDolGlobalString('MAIN_INFO_SOCIETE_NOM', 'the makerspace'),
+			'_class' => (string) ((int) $c->rowid),
 		);
 	}
 }

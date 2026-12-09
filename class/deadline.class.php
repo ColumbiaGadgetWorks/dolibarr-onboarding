@@ -333,7 +333,7 @@ class OnboardingDeadlines
 			if ($next !== null && $next <= $today) {
 				$sent = 0;
 				foreach ($assignees as $u) {
-					if ($u->email && $this->svc->mail($u->email, $this->nagSubject($t, $today), $this->nagBody($t, $u, $today))) {
+					if ($u->email && ($this->askOnDiscord($t, $u, $this->nagSubject($t, $today), $this->nagBody($t, $u, $today)) || $this->svc->mail($u->email, $this->nagSubject($t, $today), $this->nagBody($t, $u, $today)))) {
 						$this->log($t->rowid, 'nag', $u->rowid, $u->email);
 						$sent++;
 					}
@@ -354,7 +354,9 @@ class OnboardingDeadlines
 					if (isset($assignees[$u->rowid]) || !$u->email) {
 						continue;
 					}
-					if ($this->svc->mail($u->email, 'Not done yet: '.$t->label.' (due '.self::show($due).')', $this->escalateBody($t, $u, $assignees, $today))) {
+					$subject = 'Not done yet: '.$t->label.' (due '.self::show($due).')';
+					$body = $this->escalateBody($t, $u, $assignees, $today);
+					if ($this->askOnDiscord($t, $u, $subject, $body) || $this->svc->mail($u->email, $subject, $body)) {
 						$this->log($t->rowid, 'escalate', $u->rowid, $u->email);
 						$sent++;
 					}
@@ -506,13 +508,74 @@ class OnboardingDeadlines
 	}
 
 	/**
+	 * A reminder or escalation on Discord, with a "Mark complete" button.
+	 *
+	 * @param object $t Task row
+	 * @param object $u Recipient (user)
+	 * @param string $subject Email subject
+	 * @param string $body Email text
+	 * @return bool Asked on Discord, and no email is wanted as well
+	 */
+	private function askOnDiscord($t, $u, $subject, $body)
+	{
+		dol_include_once('/onboarding/class/discord.class.php');
+		if (!OnboardingDiscord::on()) {
+			return false;
+		}
+		list($card, $files) = OnboardingDiscord::textCard($subject, OnboardingDiscord::withoutUrls($body), self::cardUrl($t->rowid), array(
+			array('action' => 'complete', 'label' => 'Mark complete', 'style' => 'success'),
+		));
+		$discord = new OnboardingDiscord($this->db, $this->svc);
+		return $discord->instead('task', (int) $t->rowid, (string) $u->email, $t->label, $card, $files);
+	}
+
+	/**
+	 * "Mark complete" pressed on Discord.
+	 *
+	 * @param object $row The question (fk_object: the task, email: who was asked)
+	 * @param string $action complete
+	 * @param string $reason Unused
+	 * @param string[] $values Unused
+	 * @param string $name Who pressed
+	 * @return array{ok:bool,text:string}
+	 */
+	public function discordDecide($row, $action, $reason, $values, $name)
+	{
+		if ($action != 'complete') {
+			return array('ok' => false, 'text' => 'That button does not belong here.');
+		}
+		$res = $this->db->query("SELECT rowid FROM ".$this->db->prefix()."user WHERE statut = 1 AND LOWER(email) = '".$this->db->escape(OnboardingService::cleanEmail($row->email))."' ORDER BY rowid LIMIT 1");
+		$o = $res ? $this->db->fetch_object($res) : null;
+		$r = $this->complete((int) $row->fk_object, $o ? (int) $o->rowid : 0, 'Discord');
+		if ($r == 'error') {
+			return array('ok' => false, 'text' => 'The task could not be marked complete. Open it in Dolibarr.');
+		}
+		return array('ok' => true, 'text' => $r == 'already' ? 'It was already complete.' : 'Marked complete. Thank you.');
+	}
+
+	/**
+	 * @param object $row An open question on Discord
+	 * @return string '' while the task is still open, else what happened
+	 */
+	public function discordOpen($row)
+	{
+		$res = $this->db->query("SELECT t.progress, t.fk_statut FROM ".$this->db->prefix()."projet_task AS t WHERE t.rowid = ".((int) $row->fk_object));
+		$t = $res ? $this->db->fetch_object($res) : null;
+		if (!$t) {
+			return 'This task is no longer in Dolibarr.';
+		}
+		return self::isDone($t) ? 'Done.' : '';
+	}
+
+	/**
 	 * Mark a task 100% done, from the email link.
 	 *
 	 * @param int $taskId Task
 	 * @param int $userId Who used the link
+	 * @param string $how email link or Discord
 	 * @return string done, already, or error
 	 */
-	public function complete($taskId, $userId)
+	public function complete($taskId, $userId, $how = 'email link')
 	{
 		require_once DOL_DOCUMENT_ROOT.'/projet/class/task.class.php';
 		$task = new Task($this->db);
@@ -535,7 +598,9 @@ class OnboardingDeadlines
 			dol_syslog('Onboarding: marking task '.$taskId.' complete failed: '.$task->error, LOG_ERR);
 			return 'error';
 		}
-		$this->log((int) $taskId, 'complete', (int) $userId, 'email link');
+		$this->log((int) $taskId, 'complete', (int) $userId, $how);
+		dol_include_once('/onboarding/class/discord.class.php');
+		(new OnboardingDiscord($this->db, $this->svc))->close('task', (int) $taskId, 'Marked complete'.($actor->id ? ' by '.trim($actor->firstname.' '.$actor->lastname) : '').'.');
 		return 'done';
 	}
 }

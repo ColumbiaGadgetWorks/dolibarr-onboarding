@@ -568,9 +568,51 @@ class OnboardingSecurity
 			."4. Read the information security and records policy again, and change it (by pull request) if anything has changed.\n\n"
 			."5. Write the result in the board minutes, and in the Plaid dashboard attest \"Periodic access reviews and audits\".\n\n"
 			."When all of that is done, press the button behind your link (one per person, no login needed):\n\n";
+		dol_include_once('/onboarding/class/discord.class.php');
+		$discord = new OnboardingDiscord($this->db, $this->svc);
+		$subject = ($reminder ? 'Reminder: ' : '').'Yearly access review '.$year;
+		$onDiscord = preg_replace('/When all of that is done, press the button.*$/s', 'When all of that is done, press "Access review done" below. You will be reminded every '.self::REVIEW_EVERY.' days until it is done.', $body);
+		list($card, $files) = OnboardingDiscord::textCard($subject, $onDiscord, $page, array(
+			array('action' => 'done', 'label' => 'Access review done', 'style' => 'success'),
+		), 'access-review-'.$year.'.txt');
 		foreach ($this->owners() as $e) {
-			$this->svc->mail($e, ($reminder ? 'Reminder: ' : '').'Yearly access review '.$year, $body.$this->reviewLink($year, $e)."\n\nYou will be reminded every ".self::REVIEW_EVERY." days until it is done.");
+			if ($discord->instead('review', (int) $year, $e, 'Access review '.$year, $card, $files)) {
+				continue;
+			}
+			$this->svc->mail($e, $subject, $body.$this->reviewLink($year, $e)."\n\nYou will be reminded every ".self::REVIEW_EVERY." days until it is done.");
 		}
+	}
+
+	/**
+	 * "Access review done" pressed on Discord.
+	 *
+	 * @param object $row The question (fk_object: the year)
+	 * @param string $action done
+	 * @param string $reason Unused
+	 * @param string[] $values Unused
+	 * @param string $name Who pressed
+	 * @return array{ok:bool,text:string}
+	 */
+	public function discordDecide($row, $action, $reason, $values, $name)
+	{
+		if ($action != 'done') {
+			return array('ok' => false, 'text' => 'That button does not belong here.');
+		}
+		$r = $this->reviewDone((int) $row->fk_object, $name.' (Discord)');
+		dol_include_once('/onboarding/class/discord.class.php');
+		(new OnboardingDiscord($this->db, $this->svc))->close('review', (int) $row->fk_object, 'Done: '.$name.' recorded the review.');
+		return array('ok' => true, 'text' => $r == 'already' ? 'It was already recorded as done.' : 'Recorded: the '.((int) $row->fk_object).' access review is done. Thank you.');
+	}
+
+	/**
+	 * @param object $row An open question on Discord
+	 * @return string '' while the review is open, else what happened
+	 */
+	public function discordOpen($row)
+	{
+		$all = $this->reviews();
+		$r = isset($all[(string) ((int) $row->fk_object)]) ? $all[(string) ((int) $row->fk_object)] : array();
+		return !empty($r['done']) ? 'Done'.(!empty($r['by']) ? ': recorded by '.$r['by'] : '').'.' : '';
 	}
 	// ---------------------------------------------------------------- the monthly security checks
 

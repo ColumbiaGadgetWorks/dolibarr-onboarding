@@ -49,6 +49,10 @@ function local(hoursAhead) {
 }
 
 const secret = `calendar-secret-${ts}-0123456789`;
+// The website's Discord side, played by the fake (see e2e-discord.mjs).
+const discord = async (body) => (await fetch(`${MOCK}/control/discord`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json();
+const IVY_ID = '444444444444444444';
+const websiteWas = last(tick('discord', 'const', 'ONBOARDING_WEBSITE_URL'));
 
 try {
   step('not set up: no monthly dates, and a monthly class cannot be made');
@@ -169,15 +173,32 @@ try {
   assert.ok(Date.parse((await event(exc.gcal_event_id)).start.dateTime) - Date.parse(e.start.dateTime) >= 59 * 60e3);
   assert.ok(await heard(bo, 'New time: Arduino night'));
 
-  step('the day before: a reminder for each person, the list for the instructor');
+  step('the day before: a reminder for each person, the list for the instructor (on Discord too, with "Who came?")');
+  await discord({ reset: true });
+  pu('const', 'ONBOARDING_WEBSITE_URL', 'http://givebutter:8090');
+  pu('const', 'ONBOARDING_DISCORD_CHANNEL', '123456789012345678');
+  assert.equal(last(tick('discord', 'set', `instructor-${ts}@example.test`, 'discord_id', IVY_ID)), 'ok');
   assert.match(fc('run', '0'), /1 reminders/);
   assert.ok(await heard(bo, 'Tomorrow: Arduino night'));
-  assert.ok(await heard(`instructor-${ts}@example.test`, 'Class list: Arduino night'));
+  assert.ok(await heard(`instructor-${ts}@example.test`, 'Class list: Arduino night'), 'emailed as well while "Also email" is on');
   assert.match(await bodyOf(`instructor-${ts}@example.test`, 'Class list: Arduino night'), /Bo Builder/);
   assert.match(fc('run', '0'), /0 reminders/, 'once');
+  const roster = (await discord()).calls.find((c) => c.type === 'ask' && c.card.title === 'Class list: Arduino night');
+  assert.ok(roster, 'asked on Discord');
+  assert.deepEqual(roster.person, { user_id: IVY_ID, username: '' });
+  assert.deepEqual(roster.card.buttons.map((b) => b.action), ['all']);
+  assert.equal(roster.card.select.action, 'came');
+  assert.deepEqual(roster.card.select.options.map((o) => o.label), ['Bo Builder']);
+  const early = await api('discorddecide', { token: roster.token, user: IVY_ID, action: 'all' });
+  assert.match(early.text, /once the class has started/, 'not before the class');
+  assert.ok(!Number(fcj('show', String(ex.id)).signups.find((s) => s.email === bo).attended), 'nothing saved');
 
-  step('cancelling: off the calendar, everyone told, no more sign-ups');
+  step('cancelling: off the calendar, everyone told, no more sign-ups; the Discord list closes');
   assert.match(fc('cancel', String(ex.id), 'The instructor is ill; we will set a new date soon.'), /cancelled; 1 people emailed, and it is off the calendar/);
+  assert.match(last(tick('discord', 'sweep')), /^discord: [1-9]\d* of/);
+  assert.ok((await discord()).calls.some((c) => c.type === 'close' && c.items.some((i) => i.text === 'The class was cancelled.')));
+  pu('const', 'ONBOARDING_DISCORD_CHANNEL', '');
+  pu('const', 'ONBOARDING_WEBSITE_URL', websiteWas);
   assert.equal(await event(exc.gcal_event_id), undefined, 'its event is gone');
   assert.match(await bodyOf(bo, 'Cancelled: Arduino night'), /instructor\s+is\s+ill/);
   assert.equal((await api('freeclasssignup', { id: ex.id, name: 'Bo Builder', email: `bo2-${ts}@example.test` })).error, 'closed');
@@ -196,6 +217,8 @@ try {
 
   console.log('\nFREE CLASSES PASSED');
 } finally {
+  pu('const', 'ONBOARDING_DISCORD_CHANNEL', '');
+  pu('const', 'ONBOARDING_WEBSITE_URL', websiteWas);
   pu('const', 'ONBOARDING_GCAL_SECRET', '');
   pu('const', 'ONBOARDING_GCAL_SERIES', '');
 }
