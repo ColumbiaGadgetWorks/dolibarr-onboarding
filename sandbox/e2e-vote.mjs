@@ -118,8 +118,12 @@ html = await press(panelS, { do: 'saveq', title: 'Do you approve the dues change
 assert.match(html, /Question added/);
 html = await press(panelS, { do: 'notice' });
 assert.match(html, /Tick the box/);
-html = await press(panelS, { do: 'notice', sure: '1' });
+// Two officers press Send notice at the same time: only one sends.
+const pressed = await Promise.all([press(panelS, { do: 'notice', sure: '1' }), press(panelP, { do: 'notice', sure: '1' })]);
+assert.equal(pressed.filter((h) => /going out to \d+ members/.test(h)).length, 1, 'one press sends the notice');
+html = pressed.find((h) => /going out to \d+ members/.test(h));
 assert.match(html, /going out to 7 members/, 'officers and five voters: not the new member, not the hardship member');
+assert.match(pressed.find((h) => h !== html), /already gone out/, 'the other press sends nothing');
 await page(panelS); // sends the queued notices
 assert.equal(await count(people.v1.email, 'Notice:'), 1);
 assert.equal(await count(NEW, 'Notice:'), 0, 'a member for 25 days at the meeting: no notice');

@@ -44,6 +44,8 @@ class OnboardingVote
 	public $bk;
 	/** @var OnboardingPurchase */
 	public $roles;
+	/** @var OnboardingDiscord|null|false Discord, once looked up (false: not yet) */
+	private $dc = false;
 
 	/**
 	 * @param DoliDB $db Database handler
@@ -632,8 +634,17 @@ class OnboardingVote
 		if (!$voters) {
 			return 'Nobody would get it: no full member in good standing joined 30 days before the meeting.';
 		}
-		$this->db->query("UPDATE ".$this->db->prefix()."onboarding_vote SET status = 'noticed', notice_at = '".$this->db->idate($now)."' WHERE rowid = ".((int) $v->rowid)." AND status = 'draft'");
-		$n = $this->queue($v, 'notice', $voters);
+		// Only the press that moves the vote out of draft sends: two officers pressing at once
+		// must not email the members or post in the voting channel twice.
+		$claim = $this->db->query("UPDATE ".$this->db->prefix()."onboarding_vote SET status = 'noticed', notice_at = '".$this->db->idate($now)."' WHERE rowid = ".((int) $v->rowid)." AND status = 'draft'");
+		if (!$claim || $this->db->affected_rows($claim) < 1) {
+			return 'The notice has already gone out.';
+		}
+		$n =$this->queue($v, 'notice', $voters);
+		if ($this->announceNotice($v)) {
+			$this->tellOfficers($v, 'done', array('text' => $by.' sent the notice to '.$n.' members. It is posted in the voting channel on Discord, with a thread to discuss each bylaw question.'));
+			return 'The notice is going out to '.$n.' members. It is posted in the voting channel on Discord.';
+		}
 		$this->tellOfficers($v, 'done', array('text' => $by.' sent the notice to '.$n.' members. Post it on Discord too (bylaws 4.3):'."\n\n".$this->noticeText($v, null)));
 		return 'The notice is going out to '.$n.' members. Post it on Discord too; the text is below.';
 	}
@@ -732,8 +743,10 @@ class OnboardingVote
 		$v = $this->get((int) $v->rowid);
 		$tag = $this->tagBallot($v);
 		$n = $this->queue($v, 'ballot', $roll);
-		$this->tellOfficers($v, 'done', array('text' => $by.' opened voting. Ballots are going to '.$n.' members; voting closes '.OnboardingBooking::fmt($v->closes).'.'.($tag !== '' ? "\n\n".$tag : '')));
-		return 'Voting is open. Ballots are going to '.$n.' members by email now. It closes '.OnboardingBooking::fmt($v->closes).'.'.($tag !== '' ? ' '.$tag : '');
+		$how = $this->ballotsOnDiscord() ? ' (on Discord where it can reach them, otherwise by email) over the next few minutes' : ' by email now';
+		$this->announceVote($v, 'Voting is open: '.$v->label, 'Voting is open until '.OnboardingBooking::fmt($v->closes).". Every voter has a ballot: in their own private thread in this channel, or by email for members who could not be found on Discord.\n\nIt is secret: Dolibarr records that you voted, never how.");
+		$this->tellOfficers($v, 'done', array('text' => $by.' opened voting. Ballots are going to '.$n.' members'.$how.'; voting closes '.OnboardingBooking::fmt($v->closes).'.'.($tag !== '' ? "\n\n".$tag : '')));
+		return 'Voting is open. Ballots are going to '.$n.' members'.$how.'. It closes '.OnboardingBooking::fmt($v->closes).'.'.($tag !== '' ? ' '.$tag : '');
 	}
 
 	/**
@@ -764,9 +777,10 @@ class OnboardingVote
 	 * @param object $v Vote
 	 * @param int $memberId Voter
 	 * @param array<int,int> $answers question id => option id
+	 * @param bool $quiet No "your ballot is in" email (cast on Discord, with "Also email" off)
 	 * @return array{ok:bool,msg:string}
 	 */
-	public function cast($v, $memberId, $answers)
+	public function cast($v, $memberId, $answers, $quiet = false)
 	{
 		$now = OnboardingService::now();
 		if ($v->status != 'open' || $now >= $v->closes) {
@@ -804,7 +818,11 @@ class OnboardingVote
 		}
 		$this->db->commit();
 		$m = $this->member($memberId);
-		if ($m && $m->email) {
+		if ($m && $m->email && ($d = $this->dc())) {
+			// Voted with the email link: the Vote button on Discord goes.
+			$d->close('vote', (int) $v->rowid, 'You voted. How you voted is not recorded anywhere.', $m->email);
+		}
+		if ($m && $m->email && !$quiet) {
 			$this->mailTo($m->email, 'Your ballot is in: '.$v->label, "Hi ".$m->firstname.",\n\nYour ballot in the ".$v->label." vote was counted. How you voted is not recorded anywhere.\n\nResults go out when voting closes, ".OnboardingBooking::fmt($v->closes).".");
 		}
 		return array('ok' => true, 'msg' => 'Your ballot was counted. How you voted is not recorded anywhere.');
@@ -839,6 +857,12 @@ class OnboardingVote
 		$text = $this->resultText($v);
 		$this->db->query("UPDATE ".$p."onboarding_vote SET result = '".$this->db->escape($text)."' WHERE rowid = ".((int) $v->rowid));
 		$posted = $this->postResults($v, $text);
+		if ($d = $this->dc()) {
+			$d->close('vote', (int) $v->rowid, 'Voting has closed.');
+		}
+		if ($this->announceVote($v, 'Result: '.$v->label, preg_replace('/^## [^\n]*\n+/', '', $text))) {
+			$posted = trim($posted.' The result is posted in the voting channel on Discord.');
+		}
 		$this->tellOfficers($v, 'results', array('text' => $text, 'posted' => $posted));
 		$this->askTiebreaks($v);
 		return 'Closed and counted.';
@@ -1005,6 +1029,9 @@ class OnboardingVote
 			$names = implode(' and ', array_map(function ($o) {
 				return $o->label;
 			}, $row['tied']));
+			if ($this->tieOnDiscord($v, $row, $breaker[0], $breaker[1], $names)) {
+				continue;
+			}
 			$this->mailTo($breaker[1]->email, 'Break a tie: '.$row['q']->title, "Hi ".$breaker[1]->firstname.",\n\nThe vote for ".$row['q']->title." is a tie between ".$names.". As ".($breaker[0] == 'president' ? 'President' : 'Secretary').", you break it (bylaws 4.7).\n\nPick the winner here:\n".$this->link($v, (int) $breaker[1]->rowid, 'panel'));
 		}
 	}
@@ -1087,6 +1114,7 @@ class OnboardingVote
 		$text = $this->resultText($v);
 		$this->db->query("UPDATE ".$p."onboarding_vote SET result = '".$this->db->escape($text)."' WHERE rowid = ".((int) $v->rowid));
 		$posted = $this->postResults($v, "Tie for ".$row['q']->title." broken by ".($by == 'lot' ? 'lot' : $by)." (bylaws 4.7). Updated result:\n\n".$text);
+		$this->announceVote($v, 'Tie broken: '.$row['q']->title, "Tie for ".$row['q']->title." broken by ".($by == 'lot' ? 'lot' : $by)." (bylaws 4.7). Updated result:\n\n".preg_replace('/^## [^\n]*\n+/', '', $text));
 		$this->tellOfficers($v, 'results', array('text' => $text, 'posted' => $posted, 'subject' => 'Tie broken: '.$row['q']->title));
 		return 'Tie broken. The updated result has been emailed and posted.';
 	}
@@ -1273,7 +1301,14 @@ class OnboardingVote
 		}
 		$sent = 0;
 		$votes = array();
+		$d = $this->ballotsOnDiscord() ? $this->dc() : null;
+		// Discord is slower than email: a few each time, the rest wait for the next run.
+		$discordLeft = $limit >= 100 ? 40 : 5;
 		foreach ($rows as $row) {
+			$viaDiscord = $d && (int) $row->tries == 0 && $d->reachable($row->email);
+			if ($viaDiscord && $discordLeft <= 0) {
+				continue;
+			}
 			// Claim the row first so two runs at once do not both send it.
 			$r = $this->db->query("UPDATE ".$p."onboarding_vote_mail SET tries = tries + 1 WHERE rowid = ".((int) $row->rowid)." AND tries = ".((int) $row->tries));
 			if (!$r || $this->db->affected_rows($r) < 1) {
@@ -1295,6 +1330,14 @@ class OnboardingVote
 					continue;
 				}
 			}
+			if ($viaDiscord) {
+				$discordLeft--;
+				if ($this->memberOnDiscord($v, $row->kind, $m, $row->email) && !OnboardingDiscord::emailToo()) {
+					$this->db->query("UPDATE ".$p."onboarding_vote_mail SET sent_at = '".$this->db->idate(OnboardingService::now())."' WHERE rowid = ".((int) $row->rowid));
+					$sent++;
+					continue;
+				}
+			}
 			list($subject, $body) = $this->memberMail($v, $row->kind, $m);
 			if ($this->mailTo($row->email, $subject, $body)) {
 				$this->db->query("UPDATE ".$p."onboarding_vote_mail SET sent_at = '".$this->db->idate(OnboardingService::now())."' WHERE rowid = ".((int) $row->rowid));
@@ -1307,12 +1350,13 @@ class OnboardingVote
 	/**
 	 * @param object $v Vote
 	 * @param object|null $m Member, or null for the copy posted on Discord
+	 * @param bool $discord For the member's own thread on Discord (with a Run button)
 	 * @return string The notice (bylaws 4.3)
 	 */
-	public function noticeText($v, $m)
+	public function noticeText($v, $m, $discord = false)
 	{
 		$t = "The ".$v->label." is on ".OnboardingBooking::fmt($v->meeting).", at ".getDolGlobalString('ONBOARDING_VOTE_PLACE', '1404 Grand Ave, Unit B, Columbia').". There is no Open Hack Night that evening.\n\n";
-		$t .= "At the meeting we discuss the proposed bylaw changes and meet the candidates, and the members there may still change the proposed text. Voting opens during the meeting: every voter gets a personal ballot by email, and voting stays open for ".self::days()." days.\n\n";
+		$t .= "At the meeting we discuss the proposed bylaw changes and meet the candidates, and the members there may still change the proposed text. Voting opens during the meeting: every voter gets a personal ballot".($this->ballotsOnDiscord() ? ', on Discord (a private thread in the voting channel) or by email,' : ' by email').' and voting stays open for '.self::days()." days.\n\n";
 		$t .= "On the ballot:\n";
 		$seats = array();
 		foreach ($this->questions($v) as $q) {
@@ -1332,11 +1376,13 @@ class OnboardingVote
 		if (!empty($v->ratify)) {
 			$t .= "\nThis is the vote on CGW's first bylaws: the board election counts only if the bylaws are ratified.\n";
 		}
-		if ($m) {
+		if ($m && $discord) {
+			$t .= "\nWant to run for a board seat? Any full member 18 or older can run for one seat: press Run for a board seat below before voting opens.";
+		} elseif ($m) {
 			$t .= "\nWant to run for a board seat? Any full member 18 or older can run for one seat. Press here before voting opens:\n".$this->link($v, (int) $m->rowid, 'run')."\n";
 			$t .= "\nYour member number ends in ".self::pin($m).". If you lose your ballot email, ask for it again at ".(self::resendUrl() ?: 'the website')." with your email and those two digits.";
 		} else {
-			$t .= "\nTo run for a board seat, use the button in your notice email, or be nominated at the meeting.";
+			$t .= "\nTo run for a board seat, use the button in your notice".($this->ballotsOnDiscord() ? ' (on Discord or by email)' : ' email').", or be nominated at the meeting.";
 		}
 		return $t;
 	}
@@ -1423,6 +1469,10 @@ class OnboardingVote
 					continue;
 				}
 				$seen[$email] = 1;
+				if ($this->officerOnDiscord($v, $subjects[$what], $bodies[$what], $m)) {
+					$n++;
+					continue;
+				}
 				$body = "Hi ".$m->firstname.",\n\n".str_replace('{panel}', $this->link($v, (int) $m->rowid, 'panel'), $bodies[$what])."\n\nThe Secretary runs the vote; the President gets the same emails and can press the buttons if the Secretary cannot.";
 				$n += $this->mailTo($email, $subjects[$what], $body) ? 1 : 0;
 			}
@@ -1431,6 +1481,385 @@ class OnboardingVote
 			$this->svc->alert('vote-officers', 'Nobody holds the secretary or president tag', 'The member vote needs a Secretary or President to press its buttons, but no validated member holds either tag. Tag them under Members.');
 		}
 		return $n;
+	}
+
+	// ---------------------------------------------------------------- Discord
+
+	/**
+	 * @return OnboardingDiscord|null Discord, when it is set up (approvals channel)
+	 */
+	private function dc()
+	{
+		if ($this->dc === false) {
+			dol_include_once('/onboarding/class/discord.class.php');
+			$this->dc = OnboardingDiscord::on() ? new OnboardingDiscord($this->db, $this->svc) : null;
+		}
+		return $this->dc;
+	}
+
+	/**
+	 * @return bool Members get their notice and ballot on Discord (a voting channel is set)
+	 */
+	private function ballotsOnDiscord()
+	{
+		dol_include_once('/onboarding/class/discord.class.php');
+		return OnboardingDiscord::voteChannel() !== '';
+	}
+
+	/**
+	 * Post in the voting channel for everyone. Never for a practice vote.
+	 *
+	 * @param object $v Vote
+	 * @param string $title Title
+	 * @param string $text Text
+	 * @param string $threadName A discussion thread on it, or ''
+	 * @param string $url Title link
+	 * @return bool Posted
+	 */
+	private function announceVote($v, $title, $text, $threadName = '', $url = '')
+	{
+		$d = $this->dc();
+		return $d && empty($v->test) && OnboardingDiscord::mayAnnounce() && $d->announce($title, $text, $threadName, $url);
+	}
+
+	/**
+	 * The notice in the voting channel (bylaws 4.3), then each bylaw question with
+	 * a thread to discuss it.
+	 *
+	 * @param object $v Vote
+	 * @return bool Posted
+	 */
+	private function announceNotice($v)
+	{
+		$v = $this->get((int) $v->rowid);
+		if (!$v || !$this->announceVote($v, 'Notice: '.$v->label.', '.OnboardingBooking::fmt($v->meeting, 'l j F'), $this->noticeText($v, null))) {
+			return false;
+		}
+		foreach ($this->questions($v) as $q) {
+			if ($q->kind == 'bylaw') {
+				$this->announceVote($v, 'Proposal: '.$q->title, 'On the ballot at the '.$v->label.'. It needs '.($q->threshold == 'majority' ? 'a majority' : 'two-thirds').' of votes cast.'.($q->url ? "\n\nThe proposed text: ".$q->url : '')."\n\nDiscuss it in the thread on this message.", 'Discuss: '.$q->title, (string) $q->url);
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * A member's notice, reminder or ballot in their own thread in the voting
+	 * channel. The thread is the same for the whole vote; each new card replaces
+	 * the last one's buttons.
+	 *
+	 * @param object $v Vote
+	 * @param string $kind notice, discussion, ballot or nonvoter
+	 * @param object $m Member
+	 * @param string $email Their email
+	 * @return bool Posted
+	 */
+	private function memberOnDiscord($v, $kind, $m, $email)
+	{
+		$d = $this->dc();
+		if (!$d || !$this->ballotsOnDiscord()) {
+			return false;
+		}
+		$email = OnboardingService::cleanEmail($email);
+		$run = array('label' => 'Run for a board seat', 'url' => $this->link($v, (int) $m->rowid, 'run'));
+		$pr = $v->pr_url ? array(array('label' => 'Proposed changes', 'url' => $v->pr_url)) : array();
+		$vote = array('action' => 'ballot', 'label' => 'Vote', 'style' => 'success');
+		$secret = "\n\nIt is secret: Dolibarr records that you voted, never how, and nothing about your answers is posted in this thread.";
+		switch ($kind) {
+			case 'notice':
+				$title = 'Notice: '.$v->label.', '.OnboardingBooking::fmt($v->meeting, 'l j F');
+				$text = $this->noticeText($v, $m, true);
+				$buttons = array_merge(array($run), $pr);
+				break;
+			case 'discussion':
+				$title = 'Next week: '.$v->label.', '.OnboardingBooking::fmt($v->meeting, 'l j F');
+				$text = "The ".$v->label." is next week, ".OnboardingBooking::fmt($v->meeting).". This is the week to read and discuss the proposals".(OnboardingDiscord::mayAnnounce() ? ', in their threads in this channel' : '').".\n\nRunning so far:\n".$this->candidateList($v)."\nWant to run? Any full member 18 or older can run for one seat, until voting opens at the meeting.";
+				$buttons = array_merge(array($run), $pr);
+				break;
+			case 'ballot':
+				$title = 'Your ballot: '.$v->label;
+				$text = "Voting is open until ".OnboardingBooking::fmt($v->closes).". Press Vote: your ballot opens on screens only you can see, one question at a time, and you check your answers before you cast it.".$secret;
+				$buttons = array($vote);
+				break;
+			default:
+				$title = 'Reminder: vote by '.OnboardingBooking::fmt($v->closes, 'l j F');
+				$text = "You have not voted yet in the ".$v->label." vote. It closes ".OnboardingBooking::fmt($v->closes).".\n\nPress Vote: your ballot opens on screens only you can see.".$secret;
+				$buttons = array($vote);
+		}
+		list($card, $files) = OnboardingDiscord::textCard($title, $text, '', $buttons, 'notice.txt');
+		$thread = $d->lastThread('vote', (int) $v->rowid, $email);
+		$d->close('vote', (int) $v->rowid, 'Replaced by the newer message below.', $email);
+		return $d->ask('vote', (int) $v->rowid, $email, 'Vote: '.$v->label, $card, $files, OnboardingDiscord::voteChannel(), $thread);
+	}
+
+	/**
+	 * The vote's next steps as buttons for an officer, and their panel as a link.
+	 *
+	 * @param object $v Vote
+	 * @param int $memberId Officer
+	 * @return array<int,array<string,mixed>>
+	 */
+	private function stepButtons($v, $memberId)
+	{
+		$b = array();
+		if ($v->status == 'draft') {
+			$b[] = array('action' => 'notice', 'label' => 'Send notice', 'style' => 'success', 'reason' => 1);
+		} elseif ($v->status == 'noticed') {
+			if (empty($v->steps['discussion_sent']) && empty($v->test)) {
+				$b[] = array('action' => 'discussion', 'label' => 'Send reminder', 'style' => 'primary');
+			}
+			$b[] = array('action' => 'open', 'label' => 'Open voting', 'style' => 'success', 'reason' => 1);
+		} elseif ($v->status == 'open') {
+			if (empty($v->steps['nonvoters_sent'])) {
+				$b[] = array('action' => 'nonvoters', 'label' => 'Remind non-voters', 'style' => 'primary');
+			}
+			if (!empty($v->test)) {
+				$b[] = array('action' => 'close', 'label' => 'Close practice vote', 'style' => 'danger');
+			}
+		}
+		$b[] = array('label' => 'Vote panel', 'url' => $this->link($v, $memberId, 'panel'));
+		return $b;
+	}
+
+	/**
+	 * An officer's message in their own thread for this vote in the approvals channel.
+	 *
+	 * @param object $v Vote
+	 * @param string $subject Title
+	 * @param string $template Text, with {panel}
+	 * @param object $m Officer
+	 * @return bool Asked on Discord and not to be emailed as well
+	 */
+	private function officerOnDiscord($v, $subject, $template, $m)
+	{
+		$d = $this->dc();
+		if (!$d) {
+			return false;
+		}
+		$v = $this->get((int) $v->rowid);
+		$email = OnboardingService::cleanEmail($m->email);
+		$text = str_replace('{panel}', '(the Vote panel button below)', $template)."\n\nThe Secretary runs the vote; the President gets the same messages and can press the buttons if the Secretary cannot.";
+		list($card, $files) = OnboardingDiscord::textCard($subject, $text, '', $this->stepButtons($v, (int) $m->rowid), 'vote.txt');
+		return $d->instead('vstep', (int) $v->rowid, $email, 'Vote: '.$v->label, $card, $files, '', $d->lastThread('vstep', (int) $v->rowid, $email));
+	}
+
+	/**
+	 * Ask whoever breaks a tie on Discord, with the tied candidates to pick from.
+	 *
+	 * @param object $v Vote
+	 * @param array $row Results row of the tied seat
+	 * @param string $role president or secretary
+	 * @param object $m The tiebreaker
+	 * @param string $names The tied candidates
+	 * @return bool Asked on Discord and not to be emailed as well
+	 */
+	private function tieOnDiscord($v, $row, $role, $m, $names)
+	{
+		$d = $this->dc();
+		if (!$d) {
+			return false;
+		}
+		$email = OnboardingService::cleanEmail($m->email);
+		$options = array();
+		foreach ($row['tied'] as $o) {
+			$options[] = array('value' => (string) ((int) $o->rowid), 'label' => dol_trunc($o->label, 100, 'right', 'UTF-8', 1));
+		}
+		$card = array(
+			'title' => dol_trunc('Break a tie: '.$row['q']->title, 250, 'right', 'UTF-8', 1),
+			'description' => "The vote for ".$row['q']->title." is a tie between ".$names.". As ".($role == 'president' ? 'President' : 'Secretary').", you break it (bylaws 4.7). Pick the winner in the list.",
+			'color' => 0xe67e22,
+			'buttons' => array(array('label' => 'Vote panel', 'url' => $this->link($v, (int) $m->rowid, 'panel'))),
+			'select' => array('action' => 'tie', 'placeholder' => 'Pick the winner', 'min' => 1, 'max' => 1, 'options' => $options),
+		);
+		return $d->instead('vtie', (int) $row['q']->rowid, $email, 'Vote: '.$v->label, $card, array(), '', $d->lastThread('vstep', (int) $v->rowid, $email));
+	}
+
+	/**
+	 * @param object $v Vote
+	 * @return object[] The questions on the ballot, in order, each with its answers in ->opts
+	 */
+	private function ballotQuestions($v)
+	{
+		$out = array();
+		foreach ($this->questions($v) as $q) {
+			$q->opts = array_values($this->options((int) $q->rowid));
+			if ($q->opts) {
+				$out[] = $q;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The ballot for the screens only the voter sees. Each answer's value is one
+	 * character (its place in the list), so the Worker can carry all of them in a
+	 * button until the ballot is cast; nothing is stored before that.
+	 *
+	 * @param object $row The voter's Discord question
+	 * @return array<string,mixed> ok, title, closes, questions [{title, url, text, options [{value, label}]}]
+	 */
+	public function discordBallot($row)
+	{
+		$v = $this->get((int) $row->fk_object);
+		$m = $this->memberByEmail($row->email);
+		if (!$v || !$m) {
+			return array('ok' => false, 'error' => 'gone', 'text' => 'This vote is no longer in Dolibarr.', 'http' => 404);
+		}
+		if ($v->status != 'open' || OnboardingService::now() >= $v->closes) {
+			return array('ok' => false, 'error' => 'closed', 'text' => in_array($v->status, array('draft', 'noticed')) ? 'Voting has not opened yet.' : 'Voting has closed.', 'http' => 200);
+		}
+		$r = $this->rollRow($v, (int) $m->rowid);
+		if (!$r) {
+			return array('ok' => false, 'error' => 'roll', 'text' => 'You are not on the roll for this vote: full members who joined at least 30 days before voting opened can vote.', 'http' => 200);
+		}
+		if ($r->voted_on) {
+			return array('ok' => false, 'error' => 'voted', 'text' => 'You have already voted. How you voted is not recorded anywhere.', 'http' => 200);
+		}
+		$qs = array();
+		foreach ($this->ballotQuestions($v) as $q) {
+			if (count($q->opts) > 25) {
+				return array('ok' => false, 'error' => 'long', 'text' => 'This ballot is too long for Discord: use the ballot link in your email.', 'http' => 200);
+			}
+			if ($q->kind == 'bylaw') {
+				$text = 'Needs '.($q->threshold == 'majority' ? 'a majority' : 'two-thirds').' of votes cast.';
+			} else {
+				$text = count($q->opts) <= 3 && $q->opts[0]->kind == 'yes' ? 'One candidate: elected with a majority of votes cast.' : 'Most votes wins.';
+				foreach ($this->candidates($v, (int) $q->rowid) as $c) {
+					if ((string) $c->statement !== '') {
+						$text .= "\n\n**".$c->name."**: ".$c->statement;
+					}
+				}
+			}
+			$options = array();
+			foreach ($q->opts as $i => $o) {
+				$options[] = array('value' => base_convert((string) $i, 10, 36), 'label' => dol_trunc($o->label, 100, 'right', 'UTF-8', 1));
+			}
+			$qs[] = array('title' => dol_trunc($q->title.($q->kind == 'seat' ? ' (board seat)' : ''), 250, 'right', 'UTF-8', 1), 'url' => (string) $q->url, 'text' => $text, 'options' => $options);
+		}
+		return array('ok' => true, 'title' => (string) $v->label, 'closes' => OnboardingBooking::fmt($v->closes), 'questions' => $qs);
+	}
+
+	/**
+	 * A press on Discord: a ballot cast (vote), an officer's step (vstep) or a
+	 * tiebreak (vtie). See OnboardingDiscord::HANDLERS.
+	 *
+	 * @param object $row The Discord question
+	 * @param string $action What was pressed
+	 * @param string $reason Comment, if any
+	 * @param string[] $values Picked in a list
+	 * @param string $name Who pressed
+	 * @return array{ok:bool,text:string}
+	 */
+	public function discordDecide($row, $action, $reason, $values, $name)
+	{
+		if ($row->kind == 'vote') {
+			$v = $this->get((int) $row->fk_object);
+			$m = $this->memberByEmail($row->email);
+			if ($action != 'cast' || !$v || !$m) {
+				return array('ok' => false, 'text' => 'That button does not belong here.');
+			}
+			$picks = isset($values[0]) ? (string) $values[0] : '';
+			$qs = $this->ballotQuestions($v);
+			$answers = array();
+			if (preg_match('/^[0-9a-z]*$/', $picks) && strlen($picks) == count($qs)) {
+				foreach ($qs as $i => $q) {
+					$k = (int) base_convert($picks[$i], 36, 10);
+					if (isset($q->opts[$k])) {
+						$answers[(int) $q->rowid] = (int) $q->opts[$k]->rowid;
+					}
+				}
+			}
+			if (count($answers) != count($qs)) {
+				return array('ok' => false, 'text' => 'Answer every question (Abstain is an answer). Press Vote to start again.');
+			}
+			$r = $this->cast($v, (int) $m->rowid, $answers, !OnboardingDiscord::emailToo());
+			return array('ok' => $r['ok'], 'text' => $r['msg']);
+		}
+		if ($row->kind == 'vtie') {
+			$res = $this->db->query("SELECT fk_vote FROM ".$this->db->prefix()."onboarding_vote_question WHERE rowid = ".((int) $row->fk_object));
+			$o = $res ? $this->db->fetch_object($res) : null;
+			$v = $o ? $this->get((int) $o->fk_vote) : null;
+			$m = $this->memberByEmail($row->email);
+			$ties = $v && $m ? $this->tiesFor($v, (int) $m->rowid) : array();
+			if (!isset($ties[(int) $row->fk_object])) {
+				return array('ok' => true, 'text' => 'This tie was broken already, or it is no longer yours to break.');
+			}
+			$by = $name.' ('.($this->officerRole((int) $m->rowid) == 'president' ? 'President' : 'Secretary').')';
+			$text = $this->decide($v, (int) $row->fk_object, isset($values[0]) ? (int) $values[0] : 0, $by);
+			return array('ok' => strpos($text, 'Tie broken') === 0, 'text' => $text);
+		}
+		// vstep: the officer's buttons.
+		$v = $this->get((int) $row->fk_object);
+		if (!$v) {
+			return array('ok' => true, 'text' => 'This vote is no longer in Dolibarr.');
+		}
+		$m = $this->memberByEmail($row->email);
+		$role = $m ? $this->officerRole((int) $m->rowid) : '';
+		if ($role === '') {
+			return array('ok' => true, 'text' => 'You no longer hold the Secretary or President tag, so nothing changed.');
+		}
+		$by = $name.' ('.($role == 'president' ? 'President' : 'Secretary').')';
+		$now = OnboardingService::now();
+		switch ($action) {
+			case 'notice':
+				$why = $this->noticeBlocked($v, $now);
+				return $why !== '' ? array('ok' => $v->status != 'draft', 'text' => $why) : array('ok' => true, 'text' => $this->sendNotice($v, $by));
+			case 'discussion':
+				if ($v->status == 'draft') {
+					return array('ok' => false, 'text' => 'Send the notice first.');
+				}
+				if ($v->status != 'noticed' || !empty($v->steps['discussion_sent'])) {
+					return array('ok' => true, 'text' => $v->status != 'noticed' ? 'Voting has opened.' : 'The reminder was sent already.');
+				}
+				return array('ok' => true, 'text' => $this->sendDiscussion($v, $by));
+			case 'open':
+				$why = $this->openBlocked($v, $now);
+				return $why !== '' ? array('ok' => !in_array($v->status, array('draft', 'noticed')), 'text' => $why) : array('ok' => true, 'text' => $this->open($v, $by));
+			case 'nonvoters':
+				if ($v->status != 'open') {
+					return array('ok' => $v->status == 'closed', 'text' => 'Voting is not open.');
+				}
+				return array('ok' => true, 'text' => !empty($v->steps['nonvoters_sent']) ? 'The reminder was sent already.' : $this->remindNonVoters($v, $by));
+			case 'close':
+				if (empty($v->test) || $v->status != 'open') {
+					return array('ok' => true, 'text' => 'Only an open practice vote can be closed early.');
+				}
+				$this->db->query("UPDATE ".$this->db->prefix()."onboarding_vote SET closes_at = '".$this->db->idate($now)."' WHERE rowid = ".((int) $v->rowid));
+				return array('ok' => true, 'text' => $this->close($this->get((int) $v->rowid)));
+		}
+		return array('ok' => false, 'text' => 'That button does not belong here.');
+	}
+
+	/**
+	 * @param object $row An open Discord question about a vote
+	 * @return string '' while it still stands, else the words to close it with
+	 */
+	public function discordOpen($row)
+	{
+		if ($row->kind == 'vtie') {
+			$res = $this->db->query("SELECT fk_decided FROM ".$this->db->prefix()."onboarding_vote_question WHERE rowid = ".((int) $row->fk_object));
+			$o = $res ? $this->db->fetch_object($res) : null;
+			return !$o ? 'This vote is no longer in Dolibarr.' : ($o->fk_decided ? 'The tie was broken.' : '');
+		}
+		$v = $this->get((int) $row->fk_object);
+		if (!$v) {
+			return 'This vote is no longer in Dolibarr.';
+		}
+		if ($row->kind != 'vote') {
+			// An officer's message: the next one replaces it.
+			return '';
+		}
+		if ($v->status == 'closed') {
+			return 'Voting has closed.';
+		}
+		if ($v->status == 'open') {
+			$m = $this->memberByEmail($row->email);
+			$r = $m ? $this->rollRow($v, (int) $m->rowid) : null;
+			if ($r && $r->voted_on) {
+				return 'You voted. How you voted is not recorded anywhere.';
+			}
+		}
+		return '';
 	}
 
 	// ---------------------------------------------------------------- the 15-minute job

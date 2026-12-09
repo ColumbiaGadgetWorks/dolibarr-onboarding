@@ -15,7 +15,7 @@
  * trainingstart, budget, purchase, purchasefile, purchasefinish,
  * catalog, slots, trainee, traineenew, signlink, book, bookingstatus, lookup,
  * closeddays, notifyback, websitereport, classinfo, classjoin, freeclasses, freeclasssignup,
- * voteresend, tabcode, tabverify, tabstate, tabbuy, tabundo, tabforget, discorddecide
+ * voteresend, tabcode, tabverify, tabstate, tabbuy, tabundo, tabforget, discorddecide, discordballot
  * (Givebutter itself calls public/givebutter.php, not this file.)
  */
 
@@ -279,6 +279,15 @@ if ($action == 'discorddecide') {
 		isset($in['reason']) ? (string) $in['reason'] : '',
 		isset($in['values']) && is_array($in['values']) ? $in['values'] : array()
 	));
+}
+
+if ($action == 'discordballot') {
+	// The Vote button (and each Next) on a member's ballot thread in the voting
+	// channel: the questions, for the screens only that member sees. Nothing is
+	// recorded here; the ballot is cast with discorddecide, action cast.
+	dol_include_once('/onboarding/class/discord.class.php');
+	$discord = new OnboardingDiscord($db, $svc);
+	onboarding_reply($discord->ballot(isset($in['token']) ? (string) $in['token'] : '', isset($in['user']) ? (string) $in['user'] : ''));
 }
 
 if ($action == 'givebutter') {

@@ -23,6 +23,14 @@
  * a question was settled some other way, by email link or in Dolibarr
  * (discordOpen); sweep() asks it every 15 minutes and closes those.
  *
+ * Member votes (class/vote.class.php) use a second channel, the voting channel:
+ * each voter Discord can reach gets one private thread there for the whole vote
+ * (the notice, the reminders and the ballot), and the notice, the opening and the
+ * result are posted in the channel itself. The ballot is filled in on screens
+ * only the voter sees (the Worker asks ballot() for the questions); the thread
+ * only ever shows that they voted. The Secretary and the President get the
+ * vote's steps as buttons in their own thread in the approvals channel.
+ *
  * Who is who on Discord: the "Discord user ID" field on the member card. When it
  * is empty, the Worker looks the member's "Discord handle" up in the server and
  * the id it finds is kept on the card.
@@ -31,9 +39,10 @@
  * cannot reach someone, they are emailed anyway.
  *
  *   Dolibarr -> POST <website>/api/discord/notify, header X-Onboarding-Key
- *     {type: ask,   channel, person: {user_id, username}, token, thread_name, card, files}
- *     {type: close, items: [{thread_id, message_id, text}]}
+ *     {type: ask,   channel, person: {user_id, username}, token, thread_name, card, files, thread_id}
+ *     {type: close, items: [{thread_id, message_id, text, keep}]}
  *     {type: alert, channel, thread_id, people: [{email, user_id, username}], title, text}
+ *     {type: post,  channel, title, text, url, thread_name}
  */
 
 dol_include_once('/onboarding/class/onboarding.class.php');
@@ -64,7 +73,13 @@ class OnboardingDiscord
 		'task' => array('/onboarding/class/deadline.class.php', 'OnboardingDeadlines'),
 		'review' => array('/onboarding/class/security.class.php', 'OnboardingSecurity'),
 		'filing' => array('/onboarding/class/filing.class.php', 'OnboardingFiling'),
+		'vote' => array('/onboarding/class/vote.class.php', 'OnboardingVote'),
+		'vstep' => array('/onboarding/class/vote.class.php', 'OnboardingVote'),
+		'vtie' => array('/onboarding/class/vote.class.php', 'OnboardingVote'),
 	);
+
+	/** Kinds whose thread holds a series of messages: it stays open after a press. */
+	const KEEP_THREAD = array('vote', 'vstep', 'vtie');
 
 	/** @var DoliDB */
 	public $db;
@@ -96,6 +111,23 @@ class OnboardingDiscord
 	public static function on()
 	{
 		return self::channel() !== '' && getDolGlobalString('ONBOARDING_WEBSITE_URL') !== '' && getDolGlobalString('ONBOARDING_API_KEY') !== '';
+	}
+
+	/**
+	 * @return string The voting channel's id, '' when votes stay on email
+	 */
+	public static function voteChannel()
+	{
+		return self::on() ? (string) preg_replace('/[^0-9]/', '', getDolGlobalString('ONBOARDING_DISCORD_VOTE_CHANNEL')) : '';
+	}
+
+	/**
+	 * @return bool Posts in the voting channel itself, seen by everyone there. Not
+	 *   while "Only these people, for now" is set: that is for trying it out quietly.
+	 */
+	public static function mayAnnounce()
+	{
+		return self::voteChannel() !== '' && trim(getDolGlobalString('ONBOARDING_DISCORD_ONLY')) === '';
 	}
 
 	/**
@@ -159,6 +191,15 @@ class OnboardingDiscord
 			return null;
 		}
 		return array('user_id' => $m->discord_id, 'username' => ltrim($m->discord_handle, '@'));
+	}
+
+	/**
+	 * @param string $email Email on a member card
+	 * @return bool Discord is on and could reach them (it may still fail to)
+	 */
+	public function reachable($email)
+	{
+		return self::on() && $this->person($this->member($email)) !== null;
 	}
 
 	/**
@@ -265,9 +306,11 @@ class OnboardingDiscord
 	 *   buttons [{action, label, style, reason} or {label, url} for a link],
 	 *   select {action, placeholder, min, max, options [{value, label, description, default}]}
 	 * @param array<int,array{path:string,name:string,mime:string}> $files Attachments
+	 * @param string $channel Another channel than the approvals channel ('' for that one)
+	 * @param string $threadId Post in this earlier thread of theirs instead of a new one
 	 * @return bool Asked (false: not on Discord, or Discord did not take it)
 	 */
-	public function ask($kind, $id, $email, $threadName, $card, $files = array())
+	public function ask($kind, $id, $email, $threadName, $card, $files = array(), $channel = '', $threadId = '')
 	{
 		global $conf;
 		if (!self::on()) {
@@ -290,7 +333,12 @@ class OnboardingDiscord
 		if ($skipped) {
 			$card['note'] = 'Too big to attach here, open them in Dolibarr: '.implode(', ', $skipped);
 		}
-		$r = $this->post(array('type' => 'ask', 'channel' => self::channel(), 'person' => $person, 'token' => $token, 'thread_name' => dol_trunc($threadName, 95, 'right', 'UTF-8', 1), 'card' => $card, 'files' => $packed));
+		$payload = array('type' => 'ask', 'channel' => $channel !== '' ? $channel : self::channel(), 'person' => $person, 'token' => $token, 'thread_name' => dol_trunc($threadName, 95, 'right', 'UTF-8', 1), 'card' => $card, 'files' => $packed);
+		$threadId = preg_replace('/[^0-9]/', '', (string) $threadId);
+		if ($threadId !== '') {
+			$payload['thread_id'] = $threadId;
+		}
+		$r = $this->post($payload);
 		if (!$r) {
 			return false;
 		}
@@ -314,7 +362,7 @@ class OnboardingDiscord
 	{
 		$p = $this->db->prefix();
 		$where = "status = 'open' AND kind = '".$this->db->escape($kind)."' AND fk_object = ".((int) $id).($email !== '' ? " AND email = '".$this->db->escape(OnboardingService::cleanEmail($email))."'" : '');
-		$res = $this->db->query("SELECT rowid, thread_id, message_id FROM ".$p."onboarding_discord WHERE ".$where);
+		$res = $this->db->query("SELECT rowid, kind, thread_id, message_id FROM ".$p."onboarding_discord WHERE ".$where);
 		$rows = array();
 		while ($res && ($o = $this->db->fetch_object($res))) {
 			$rows[] = $o;
@@ -334,7 +382,11 @@ class OnboardingDiscord
 		foreach ($rows as $o) {
 			$ids[] = (int) $o->rowid;
 			if ($o->thread_id && $o->message_id) {
-				$items[] = array('thread_id' => $o->thread_id, 'message_id' => $o->message_id, 'text' => $text);
+				$item = array('thread_id' => $o->thread_id, 'message_id' => $o->message_id, 'text' => $text);
+				if (isset($o->kind) && in_array($o->kind, self::KEEP_THREAD, true)) {
+					$item['keep'] = 1;
+				}
+				$items[] = $item;
 			}
 		}
 		if (!$ids) {
@@ -342,9 +394,79 @@ class OnboardingDiscord
 		}
 		$this->db->query("UPDATE ".$this->db->prefix()."onboarding_discord SET status = 'done', result = '".$this->db->escape(dol_trunc($text, 250, 'right', 'UTF-8', 1))."', date_done = '".$this->db->idate(OnboardingService::now())."' WHERE status = 'open' AND rowid IN (".implode(',', $ids).")");
 		if ($items && self::on()) {
-			$this->post(array('type' => 'close', 'items' => $items));
+			// The Worker takes 25 at a time.
+			foreach (array_chunk($items, 25) as $chunk) {
+				$this->post(array('type' => 'close', 'items' => $chunk));
+			}
 		}
 		return count($ids);
+	}
+
+	/**
+	 * @param string $kind Kind
+	 * @param int $id What it is about
+	 * @param string $email Who
+	 * @return string The thread of their latest question of that kind about it, or ''
+	 */
+	public function lastThread($kind, $id, $email)
+	{
+		$res = $this->db->query("SELECT thread_id FROM ".$this->db->prefix()."onboarding_discord WHERE kind = '".$this->db->escape($kind)."' AND fk_object = ".((int) $id)." AND email = '".$this->db->escape(OnboardingService::cleanEmail($email))."' AND thread_id IS NOT NULL AND thread_id <> '' ORDER BY rowid DESC LIMIT 1");
+		$o = $res ? $this->db->fetch_object($res) : null;
+		return $o ? (string) $o->thread_id : '';
+	}
+
+	/**
+	 * Post in the voting channel itself, for everyone there (see mayAnnounce()).
+	 *
+	 * @param string $title Title
+	 * @param string $text Text (Markdown)
+	 * @param string $threadName Start a public thread on it with this name, for discussion
+	 * @param string $url Where the title links to
+	 * @return bool Posted
+	 */
+	public function announce($title, $text, $threadName = '', $url = '')
+	{
+		if (!self::mayAnnounce()) {
+			return false;
+		}
+		$payload = array('type' => 'post', 'channel' => self::voteChannel(), 'title' => dol_trunc($title, 250, 'right', 'UTF-8', 1), 'text' => dol_trunc($text, 4000, 'right', 'UTF-8', 1));
+		if ($threadName !== '') {
+			$payload['thread_name'] = dol_trunc($threadName, 95, 'right', 'UTF-8', 1);
+		}
+		if (preg_match('#^https://#', $url)) {
+			$payload['url'] = $url;
+		}
+		return $this->post($payload) !== null;
+	}
+
+	/**
+	 * The questions of a ballot, for the screens only the voter sees: what the
+	 * Worker asks when the Vote button (and each Next) is pressed.
+	 *
+	 * @param string $token The voter's question token
+	 * @param string $userId Discord user who pressed
+	 * @return array<string,mixed> ok, title, questions; or ok false with text
+	 */
+	public function ballot($token, $userId)
+	{
+		$token = preg_replace('/[^a-f0-9]/', '', strtolower((string) $token));
+		$userId = preg_replace('/[^0-9]/', '', (string) $userId);
+		if ($token === '' || $userId === '') {
+			return array('ok' => false, 'error' => 'invalid', 'http' => 400);
+		}
+		$res = $this->db->query("SELECT * FROM ".$this->db->prefix()."onboarding_discord WHERE token = '".$this->db->escape($token)."' AND kind = 'vote'");
+		$row = $res ? $this->db->fetch_object($res) : null;
+		if (!$row) {
+			return array('ok' => false, 'error' => 'unknown', 'text' => 'This ballot is no longer in Dolibarr.', 'http' => 404);
+		}
+		if ((string) $row->discord_user === '' || !hash_equals((string) $row->discord_user, $userId)) {
+			return array('ok' => false, 'error' => 'not-yours', 'text' => 'Only the member this ballot was sent to can use it.', 'http' => 403);
+		}
+		if ($row->status != 'open') {
+			return array('ok' => false, 'error' => 'settled', 'text' => (string) $row->result, 'http' => 200);
+		}
+		$h = $this->handler('vote');
+		return $h ? $h->discordBallot($row) : array('ok' => false, 'error' => 'missing', 'text' => 'Voting is not available.', 'http' => 500);
 	}
 
 	/**
@@ -459,15 +581,17 @@ class OnboardingDiscord
 	 * @param string $threadName Thread name
 	 * @param array<string,mixed> $card Card
 	 * @param array<int,array<string,string>> $files Files
+	 * @param string $channel Another channel than the approvals channel ('' for that one)
+	 * @param string $threadId Post in this earlier thread of theirs instead of a new one
 	 * @return bool Asked on Discord, and email is not wanted as well: skip the email
 	 */
-	public function instead($kind, $id, $email, $threadName, $card, $files = array())
+	public function instead($kind, $id, $email, $threadName, $card, $files = array(), $channel = '', $threadId = '')
 	{
 		if (!self::on() || !self::allowed($email)) {
 			return false;
 		}
 		$this->close($kind, $id, 'Replaced by the newer message below.', $email);
-		return $this->ask($kind, $id, $email, $threadName, $card, $files) && !self::emailToo();
+		return $this->ask($kind, $id, $email, $threadName, $card, $files, $channel, $threadId) && !self::emailToo();
 	}
 
 	/**
@@ -594,7 +718,13 @@ class OnboardingDiscord
 			return array('ok' => false, 'error' => 'action', 'text' => 'That button does not belong here.', 'http' => 400);
 		}
 		$this->db->query("UPDATE ".$p."onboarding_discord SET status = 'done', result = '".$this->db->escape(dol_trunc($text, 250, 'right', 'UTF-8', 1))."', date_done = '".$this->db->idate(OnboardingService::now())."' WHERE rowid = ".((int) $row->rowid));
-		return array('ok' => true, 'text' => $text, 'final' => true);
+		// message_id: the card, for a press that came from somewhere else (the ballot screens).
+		// keep: the thread goes on (a vote's), so the Worker does not archive it.
+		$out = array('ok' => true, 'text' => $text, 'final' => true, 'message_id' => (string) $row->message_id);
+		if (in_array($row->kind, self::KEEP_THREAD, true)) {
+			$out['keep'] = true;
+		}
+		return $out;
 	}
 
 	/**
