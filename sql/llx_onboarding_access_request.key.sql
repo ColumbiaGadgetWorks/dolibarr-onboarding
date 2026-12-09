@@ -1,0 +1,3 @@
+ALTER TABLE llx_onboarding_access_request ADD INDEX idx_onboarding_access_request_member(fk_adherent);
+ALTER TABLE llx_onboarding_access_request ADD INDEX idx_onboarding_access_request_service(fk_service, status);
+ALTER TABLE llx_onboarding_access_request ADD UNIQUE INDEX uk_onboarding_access_request_token(token);

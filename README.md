@@ -161,7 +161,7 @@ throws the sandbox away.
 every push: signup, drawn signatures, payment, duplicate webhooks, a missed webhook caught by
 the sync, cancellation, reminders, lapse, rejoining, cleanup of abandoned signups, the
 Connect Givebutter button, the legacy import, and the deadline reminders (weekly reminders,
-escalation, the mark-complete link, next year's copy). `sandbox/e2e-training.mjs` walks training bookings: a tool and trainer, new, non-member, member and under-18 trainees, signing, holds, payments matched after Givebutter's fee, the trainer's and trainee's email buttons, refunds, no-shows, unconfirmed sessions, closed days, free trainings, a group class, the masked lookup and a new waiver version. `sandbox/e2e-vote.mjs` runs a member vote from the officers' email links: notice, running for seats, floor nominations, opening at the meeting, the 30-day and full-member rules, the secret ballot, resending a ballot, counting with quorum, two-thirds and a tiebreak, GitHub tagging and posting (on a fake GitHub), a practice vote and the reminder schedule. `sandbox/e2e-filing.mjs` runs a yearly filing from the treasurer's email links: the start day, weekly reminders, uploads sorted by month, a reconciled month, marking a report none, All uploaded, the 990-N values and gross receipts, the board's escalation, the questions box, and both filings done. `sandbox/e2e-reconcile.mjs` reconciles a bank export with junk above the columns, a card export with the signs reversed, PayPal-style payments with fees, OFX, refused files, a person's decisions, and the PayPal account from the fake PayPal. `sandbox/e2e-spot.mjs` runs on-the-spot trainings: the trainer's link (only for a trainer trained on the tool), the refusals, a trainee saying no, three at most, someone new signing and paying, a member at the member price, the trainer recording it or saying it did not happen, and a request expiring. `sandbox/e2e-plaid.mjs` connects a bank on a fake Plaid, feeds its accounts, reads transactions into reconciling (matched, pending, taken back), handles the bank wanting the login again, and disconnects. `sandbox/e2e-security.mjs` disables the logins of an officer who loses the tag and a member whose membership ends (after a warning, and not when put right in time), deletes bank data past 7 years, and runs the yearly access review from its email to its done link. It also checks that the staff pages render
+escalation, the mark-complete link, next year's copy). `sandbox/e2e-training.mjs` walks training bookings: a tool and trainer, new, non-member, member and under-18 trainees, signing, holds, payments matched after Givebutter's fee, the trainer's and trainee's email buttons, refunds, no-shows, unconfirmed sessions, closed days, free trainings, a group class, the masked lookup and a new waiver version. `sandbox/e2e-vote.mjs` runs a member vote from the officers' email links: notice, running for seats, floor nominations, opening at the meeting, the 30-day and full-member rules, the secret ballot, resending a ballot, counting with quorum, two-thirds and a tiebreak, GitHub tagging and posting (on a fake GitHub), a practice vote and the reminder schedule. `sandbox/e2e-filing.mjs` runs a yearly filing from the treasurer's email links: the start day, weekly reminders, uploads sorted by month, a reconciled month, marking a report none, All uploaded, the 990-N values and gross receipts, the board's escalation, the questions box, and both filings done. `sandbox/e2e-reconcile.mjs` reconciles a bank export with junk above the columns, a card export with the signs reversed, PayPal-style payments with fees, OFX, refused files, a person's decisions, and the PayPal account from the fake PayPal. `sandbox/e2e-spot.mjs` runs on-the-spot trainings: the trainer's link (only for a trainer trained on the tool), the refusals, a trainee saying no, three at most, someone new signing and paying, a member at the member price, the trainer recording it or saying it did not happen, and a request expiring. `sandbox/e2e-plaid.mjs` connects a bank on a fake Plaid, feeds its accounts, reads transactions into reconciling (matched, pending, taken back), handles the bank wanting the login again, and disconnects. `sandbox/e2e-security.mjs` disables the logins of an officer who loses the tag and a member whose membership ends (after a warning, and not when put right in time), deletes bank data past 7 years, and runs the yearly access review from its email to its done link. `sandbox/e2e-access.mjs` checks access requests stay hidden while off, then edits the Access services catalogue through its page (new, edit, refused input, delete), gives and takes a service through the fake provisioner (pause, resume, remove, a failure) and reads the log. CI also checks that the staff pages render
 and runs a signup through the real website.
 
 ## Training
@@ -1162,6 +1162,37 @@ Update the module, then disable and enable **Member onboarding** once: the new t
 the **Discord user ID** member field are only set up when the module is enabled. Then set
 **Approvals channel ID** on the setup page.
 
+## Access requests
+
+Not ready for members yet: this is the first part of letting members ask for access to CGW
+services (authentik groups first; later GitHub teams, Vaultwarden and Tailscale), decided by
+the role-tag holders. Everything is behind the setting **Access requests** (setup page),
+**off** by default. While it is off nothing new shows and nothing runs.
+
+Turned on, administrators get **Members → Onboarding → Access services**:
+
+- The catalogue: each service has an id, a name, a mode (on request, automatic, or follows a
+  role), its targets (a JSON list such as `[{"type":"authentik","group":"cgw-member"}]`; one
+  approval gives them all), approver roles and how many approvals it needs, what a member
+  needs to ask (`membership`, `role:<tag>`, `training:<tool id>`), Protected (never taken away
+  automatically) and In use. The authentik groups `cgw-admin` and `cgw-board` are refused.
+  A service nobody has asked for or been given can be deleted; otherwise untick In use.
+- **Log**: every catalogue change, grant, pause, resume, removal and error, newest first.
+  Rows are never changed or deleted.
+
+Member cards get **GitHub username** and **Tailscale login** fields, shown only while the
+setting is on.
+
+Grants go through a provisioner per target type (`class/provisioner/`, the
+`OnboardingProvisioner` interface). This version has only the sandbox's fake one, so nothing
+real is given or taken yet; the authentik provisioner, the members' request page and the
+nightly check come next.
+
+### Updating to 0.36
+
+Update the module from the setup page (it turns itself off and on, which creates the four
+`llx_onboarding_access_*` tables and the two member fields). Leave **Access requests** off.
+
 ## Deadline reminders
 
 Any Dolibarr project task can nag the people assigned to it until it is done. Use it for board
@@ -1218,6 +1249,7 @@ must stay identical in both places.
 | `notify_events`, `notify_news` | yes/no | the module from the signup form. |
 | `trained_on`, `trainings_given` | text, number | the module, after each training. Read-only; only this module uses them. |
 | `discord_id` | text | staff, or the module when the website finds the person by `discord_handle` (see Discord approvals). Only this module uses it. |
+| `github_username`, `tailscale_login` | text | staff. For access requests (shown only while they are on). Only this module uses them. |
 
 `discord_handle`, `waiver_date`, `agreement_date`, `id_verified`, `payment_state` and the two
 notify flags are also mirrored onto the contact the module creates at signup.

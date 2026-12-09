@@ -196,6 +196,9 @@ $sections = array(
 		'ONBOARDING_SECURITY_ISSUES_REPO' => array('GitHub repository of the monthly security checks', 'text', 'Default '.OnboardingSecurity::ISSUES_REPO.'. Every day its open issues labelled security (the monthly scan files one) are read: the security owner is emailed when one appears, and every '.OnboardingSecurity::REVIEW_EVERY.' days until it is closed, marked Overdue after '.OnboardingSecurity::PATCH_DAYS.' days. off: not read.'),
 		'ONBOARDING_BANKDATA_YEARS' => array('Delete bank transactions read from the banks after (years)', 'text', 'Default 7. Statement lines and bank feed transactions, and uploaded statement files, older than this are deleted by the daily job. The Dolibarr bank entries (the books) stay. 0 keeps them.'),
 	),
+	'Access requests' => array(
+		'ONBOARDING_ACCESS' => array('Access requests (on or off)', 'text', 'Default off. Not ready for members yet: on shows Members, Access services (the catalogue of services, such as authentik groups, and the log) and the GitHub username and Tailscale login fields on member cards. Nothing is given to or taken from anyone automatically.'),
+	),
 	'Free classes' => array(
 		'ONBOARDING_GCAL_SCRIPT_URL' => array('Calendar script address', 'text', 'The Web app URL of the Google Apps Script that edits the calendar (google/calendar-bridge.gs in this module; see the README, Free classes). It starts https://script.google.com/macros/s/ and ends /exec.'),
 		'ONBOARDING_GCAL_SECRET' => array('Calendar script secret', 'secret', 'The same long random string as the script\'s DOLIBARR_SECRET script property.'),
@@ -219,6 +222,10 @@ if ($action == 'save') {
 			// Many-line boxes are taken as typed: the "nohtml" filter squeezes runs of
 			// spaces, which breaks the home page layout's indentation. Admins only.
 			$value = $def[1] == 'area' ? str_replace("\r\n", "\n", (string) GETPOST($name, 'none')) : trim(GETPOST($name, 'alphanohtml'));
+			if ($name == 'ONBOARDING_ACCESS') {
+				// Stored as 1 or 0: menus and member fields test it with getDolGlobalInt.
+				$value = in_array(strtolower($value), array('1', 'on', 'yes', 'true'), true) ? '1' : '0';
+			}
 			if ($name == 'ONBOARDING_API_KEY' && strlen($value) < 24) {
 				setEventMessages('The website key must be at least 24 characters. It was not changed.', null, 'errors');
 				$errors++;
@@ -476,6 +483,9 @@ foreach ($sections as $title => $fields) {
 	print '<tr class="liste_titre"><td>'.dol_escape_htmltag($title).'</td><td class="right"><button type="submit" name="section" value="'.$n.'" class="button button-save smallpaddingimp">'.$langs->trans('Save').'</button></td></tr>';
 	foreach ($fields as $name => $def) {
 		$value = getDolGlobalString($name);
+		if ($name == 'ONBOARDING_ACCESS') {
+			$value = getDolGlobalInt($name) ? 'on' : 'off';
+		}
 		print '<tr class="oddeven"><td class="titlefield tdtop">'.dol_escape_htmltag($def[0]).'</td><td>';
 		if ($def[1] == 'area') {
 			$shown = $value;
