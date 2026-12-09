@@ -9,6 +9,8 @@
 --   items: for a purchase, JSON list of {link, price}; amount is their total, an estimate
 --   amount_final: what the treasurer really paid, from the order receipt (tax, shipping and fees included)
 --   files: JSON list of stored receipt file names under onboarding/purchase/<rowid>/
+--   decided_by: email of whoever rejected it, or gave the last approval it needed
+--   fk_task: for a reimbursement by Venmo, the Venmo account holder's task (llx_projet_task)
 CREATE TABLE llx_onboarding_purchase(
 	rowid integer AUTO_INCREMENT PRIMARY KEY NOT NULL,
 	entity integer DEFAULT 1 NOT NULL,
@@ -31,6 +33,8 @@ CREATE TABLE llx_onboarding_purchase(
 	needs varchar(100),
 	approvals text,
 	decided_note varchar(255),
+	decided_by varchar(255),
+	fk_task integer,
 	fk_bank_line integer,
 	paid_from varchar(100),
 	paid_at datetime,

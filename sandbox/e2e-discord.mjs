@@ -154,7 +154,11 @@ try {
   assert.equal((await subjects(tess)).length, before, 'no email to the treasurer on Discord');
   const link = pu('link', String(id3), tess, 'approve').replace(/^https?:\/\/[^/]+/, DOLI);
   const [base, query] = link.split('?');
-  const page = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: query });
+  // Open the page, then press its button: a post without the page's token decides nothing.
+  setConst('ONBOARDING_PURCHASE_MIN_SECONDS', '0');
+  const token = (await (await fetch(link)).text()).match(/name="t" value="([^"]+)"/)?.[1];
+  assert.ok(token, 'the page has the approve button');
+  const page = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `${query}&t=${encodeURIComponent(token)}` });
   assert.equal(page.status, 200);
   assert.equal(JSON.parse(pu('show', String(id3))).status, 'approved');
   const closed = (await calls('close')).flatMap((c) => c.items);
