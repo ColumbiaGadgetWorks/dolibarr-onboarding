@@ -88,6 +88,15 @@ li#mainmenutd_cgw .pictofixedwidth {
 	body.cgw-dark .cgw-tile:hover {
 		background: #2b2d2f;
 	}
+	/* A tile's label would be the link blue at Dolibarr's "medium" opacity,
+	 * too dim on dark: plain light grey instead, and a lighter figure. */
+	body.cgw-dark .cgw-tile .opacitymedium {
+		opacity: 1;
+		color: #c8cbd0;
+	}
+	body.cgw-dark .cgw-tile > span:first-child {
+		color: #6cb2f0;
+	}
 }
 .cgw-theme-toggle {
 	display: inline-block;

@@ -1136,6 +1136,8 @@ Update the module from the setup page. The CGW home page changes:
   time, not only right after logging in. The **Home** top menu still opens Dolibarr's own home
   page. (This uses a new hook, so the Update must turn the module off and on, as it does.)
 
+0.35.1 makes the labels under the numbers easier to read in dark mode.
+
 A layout saved on the setup page keeps its own buttons: add `- Reset homepage: reset`, or press
 Reset homepage on the setup page to take the new default.
 
