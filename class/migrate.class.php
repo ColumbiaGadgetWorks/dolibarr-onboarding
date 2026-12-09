@@ -41,6 +41,8 @@ class OnboardingMigrations
 		array('0.23.0', 'onboarding_training', 'free_reason', 'varchar(255)'),
 		array('0.23.0', 'onboarding_training', 'fk_user', 'integer'),
 		array('0.23.0', 'onboarding_training', 'amount_net', 'double(24,8)'),
+		array('0.31.0', 'onboarding_purchase', 'decided_by', 'varchar(255)'),
+		array('0.31.0', 'onboarding_purchase', 'fk_task', 'integer'),
 	);
 
 	/**

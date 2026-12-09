@@ -5,10 +5,14 @@
  * The approve and reject links in purchase request emails. No login: each link is
  * signed for one request, one person and one action (see OnboardingPurchase::link).
  * Opening a link only shows the request, because mail scanners open links on their
- * own; it is decided only when the button is pressed.
+ * own; it is decided only when the button is pressed. The button carries a token with the
+ * time the page was shown: a press without it, or straight after the page loaded (a
+ * scanner pressing buttons), shows the page again and decides nothing. After a press the
+ * browser is sent back to the link (so reloading does not press again), and the page says
+ * what is true now: whoever approved sees that they approved, even after a double press.
  *
- *   GET  .../custom/onboarding/public/purchase.php?p=REQUEST&e=EMAIL&a=approve|reject&k=SIGNATURE
- *   POST the same, from the button
+ *   GET  .../custom/onboarding/public/purchase.php?p=REQUEST&e=EMAIL&a=approve|reject&k=SIGNATURE[&r=RESULT]
+ *   POST the same plus t=TOKEN, from the button; answered with a redirect to the GET
  *   GET  ...&a=view&n=1&k=SIGNATURE   one attached receipt, for the person the link was made for
  */
 
@@ -137,28 +141,67 @@ if ($have) {
 }
 $facts .= '</dl>';
 
+$again = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-	$result = $purchase->decide($id, $email, $act, $act == 'reject' ? (string) GETPOST('reason', 'restricthtml') : '');
-	$map = array(
-		'approved' => array('Approved', '<p class="ok">Thank you. '.dol_escape_htmltag($row->ref).' is fully approved. The treasurer has been told to '.($row->kind == 'purchase' ? 'order it' : 'pay the member back').'.</p>'),
-		'done' => array('Approval recorded', '<p class="ok">Thank you. Your approval is recorded. It needs '.dol_escape_htmltag($purchase->needsText($row)).', so it is waiting for the others.</p>'),
-		'rejected' => array('Rejected', '<p>'.dol_escape_htmltag($row->ref).' was rejected and the member was told.</p>'),
-		'already' => array('Already recorded', '<p>You already approved this one. Nothing changed.</p>'),
-		'closed' => array('Already decided', '<p>This request is no longer waiting for a decision. Nothing changed.</p>'),
-		'not-approver' => array('Not allowed', '<p>You are not one of the people who may decide this request.</p>'),
-	);
-	$r = isset($map[$result]) ? $map[$result] : array('Something went wrong', '<p>Nothing was changed.</p>');
-	onboarding_purchase_page($r[0], $r[1], $result == 'not-approver' ? 403 : 200);
+	$check = $purchase->checkFormToken($id, $email, $act, GETPOST('t', 'alphanohtml'));
+	if ($check == 'ok') {
+		$result = $purchase->decide($id, $email, $act, $act == 'reject' ? (string) GETPOST('reason', 'restricthtml') : '');
+		// Back to the link, so a reload shows the result instead of pressing again.
+		header('Location: '.preg_replace('#^https?://[^/]+#', '', $purchase->link($id, $email, $act)).'&r='.rawurlencode($result), true, 303);
+		$db->close();
+		exit;
+	}
+	// No token or pressed the moment the page loaded: shown again below, nothing decided.
+	$again = $check == 'fast' ? 'Please press the button again.' : 'Please use the button on this page.';
+	$row = $purchase->fetch($id);
 }
 
+// What is true now, whatever was pressed before: never "nothing changed" to whoever's
+// decision it was.
+$said = GETPOST('r', 'aZ09');
+$ref = dol_escape_htmltag($row->ref);
+$mine = $purchase->approvalBy($row, $email);
+$names = array();
+foreach ($purchase->approvalsOf($row) as $a) {
+	$names[] = $a['name'];
+}
+$byWhom = $names ? ' (approved by '.dol_escape_htmltag(implode(', ', $names)).')' : '';
+$next = $row->kind == 'purchase' ? 'order it' : 'pay the member back';
+$after = array('approved' => 'approved', 'paid' => ($row->kind == 'purchase' ? 'approved and ordered' : 'approved and paid back'), 'rejected' => 'rejected', 'cancelled' => 'withdrawn');
+$now = isset($after[$row->status]) ? $after[$row->status] : dol_escape_htmltag($row->status);
+$note = trim((string) $row->decided_note) !== '' ? ' '.dol_escape_htmltag(rtrim($row->decided_note, '.')).'.' : '';
+
+if ($act == 'approve' && $mine) {
+	$when = dol_escape_htmltag(dol_print_date((int) $mine['at'], 'dayhour', 'tzuserrel'));
+	if (in_array($row->status, array('approved', 'paid'), true)) {
+		$text = $said == 'approved' ? 'Thank you. '.$ref.' is fully approved. The treasurer has been told to '.$next.'.' : 'Thank you. You approved '.$ref.' on '.$when.', and it is fully approved'.($row->status == 'paid' ? ' and done' : '; the treasurer has been told to '.$next).'.';
+		onboarding_purchase_page('Approved', '<p class="ok">'.$text.'</p>'.$facts);
+	}
+	if ($row->status == 'pending') {
+		$text = $said == 'done' ? 'Thank you. Your approval is recorded.' : 'You already approved this one, on '.$when.'.';
+		onboarding_purchase_page('Approval recorded', '<p class="ok">'.$text.' It needs '.dol_escape_htmltag($purchase->needsText($row)).', so it is waiting for the others.</p>'.$facts);
+	}
+	onboarding_purchase_page('Already decided', '<p>You approved '.$ref.' on '.$when.', but it was then '.$now.'.'.$note.'</p>'.$facts);
+}
+if ($act == 'reject' && $row->status == 'rejected' && OnboardingService::cleanEmail((string) $row->decided_by) === $email) {
+	onboarding_purchase_page('Rejected', '<p>'.$ref.' was rejected and the member was told.</p>'.$facts);
+}
 if ($row->status != 'pending') {
-	onboarding_purchase_page('Already decided', $facts.'<p>This request is '.dol_escape_htmltag($row->status).'. Nothing more to do.</p>');
+	onboarding_purchase_page('Already decided', '<p>'.$ref.' is already '.$now.($row->status == 'rejected' || $row->status == 'cancelled' ? '.'.$note : $byWhom.'.').' Nothing changed.</p>'.$facts);
+}
+$allowed = false;
+foreach ($purchase->approvers($row) as $a) {
+	$allowed = $allowed || $a['email'] === $email;
+}
+if (!$allowed) {
+	onboarding_purchase_page('Not allowed', '<p>You are not one of the people who may decide this request (any more).</p>'.$facts, 403);
 }
 $yes = $act == 'approve';
-$form = '<form method="post" action="'.dol_escape_htmltag($_SERVER['PHP_SELF']).'">';
+$form = '<form method="post" action="'.dol_escape_htmltag($_SERVER['PHP_SELF']).'" onsubmit="var b=this.querySelector(\'button\');b.disabled=true;b.textContent=\'Saving...\';">';
 $form .= '<input type="hidden" name="p" value="'.((int) $id).'"><input type="hidden" name="e" value="'.dol_escape_htmltag($email).'"><input type="hidden" name="a" value="'.dol_escape_htmltag($act).'"><input type="hidden" name="k" value="'.dol_escape_htmltag($key).'">';
+$form .= '<input type="hidden" name="t" value="'.dol_escape_htmltag($purchase->formToken($id, $email, $act)).'">';
 if (!$yes) {
-	$form .= '<p><label for="reason">Why not? The member sees this in their email.</label><br><textarea id="reason" name="reason" rows="4" maxlength="1000" style="width:100%;font:inherit"></textarea></p>';
+	$form .= '<p><label for="reason">Why not? The member sees this in their email.</label><br><textarea id="reason" name="reason" rows="4" maxlength="1000" style="width:100%;font:inherit">'.dol_escape_htmltag((string) GETPOST('reason', 'restricthtml')).'</textarea></p>';
 }
-$form .= '<button type="submit" class="'.($yes ? 'go' : 'no').'">'.($yes ? 'Approve' : 'Reject').' '.dol_escape_htmltag($row->ref).'</button></form>';
-onboarding_purchase_page(($yes ? 'Approve' : 'Reject').' this request?', $facts.$form);
+$form .= '<button type="submit" class="'.($yes ? 'go' : 'no').'">'.($yes ? 'Approve' : 'Reject').' '.$ref.'</button></form>';
+onboarding_purchase_page(($yes ? 'Approve' : 'Reject').' this request?', $facts.($again !== '' ? '<p><strong>'.dol_escape_htmltag($again).'</strong></p>' : '').$form);

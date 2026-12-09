@@ -126,12 +126,16 @@ try {
   assert.equal((await decide(a1.token, TESS_ID, 'always')).status, 400, 'no "always" on a purchase request');
   assert.equal(JSON.parse(pu('show', String(id1))).status, 'pending', 'nothing changed');
 
-  step('Approve on Discord approves it, once');
-  const d1 = await decide(a1.token, TESS_ID, 'approve');
+  step('Approve on Discord approves it, once, even when pressed twice at the same time');
+  const both = await Promise.all([decide(a1.token, TESS_ID, 'approve'), decide(a1.token, TESS_ID, 'approve')]);
+  const d1 = both.find((d) => /^Approved/.test(d.text || ''));
+  assert.ok(d1, JSON.stringify(both));
   assert.equal(d1.ok, true, JSON.stringify(d1));
-  assert.match(d1.text, /^Approved/);
+  const other = both.find((d) => d !== d1);
+  assert.equal(other.ok, true, JSON.stringify(other));
+  assert.match(other.text, /^Already (settled|being handled)/, 'the second press does nothing');
   assert.equal(JSON.parse(pu('show', String(id1))).status, 'approved');
-  assert.ok((await subjects(roy)).some((s) => s.endsWith(': approved')), 'the member is told');
+  assert.equal((await subjects(roy)).filter((s) => s.endsWith(': approved')).length, 1, 'the member is told once');
   assert.match((await decide(a1.token, TESS_ID, 'approve')).text, /^Already settled/);
   const rows1 = JSON.parse(dc('rows', 'purchase', String(id1)));
   assert.equal(rows1.length, 1);
@@ -154,7 +158,11 @@ try {
   assert.equal((await subjects(tess)).length, before, 'no email to the treasurer on Discord');
   const link = pu('link', String(id3), tess, 'approve').replace(/^https?:\/\/[^/]+/, DOLI);
   const [base, query] = link.split('?');
-  const page = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: query });
+  // Open the page, then press its button: a post without the page's token decides nothing.
+  setConst('ONBOARDING_PURCHASE_MIN_SECONDS', '0');
+  const token = (await (await fetch(link)).text()).match(/name="t" value="([^"]+)"/)?.[1];
+  assert.ok(token, 'the page has the approve button');
+  const page = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `${query}&t=${encodeURIComponent(token)}` });
   assert.equal(page.status, 200);
   assert.equal(JSON.parse(pu('show', String(id3))).status, 'approved');
   const closed = (await calls('close')).flatMap((c) => c.items);

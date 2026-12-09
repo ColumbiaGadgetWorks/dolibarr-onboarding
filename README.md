@@ -367,6 +367,24 @@ shows the request, a button decides):
 
 A rejection asks the approver why, and the member gets the reason in their email.
 
+Only the button counts. The page carries a signed token with the time it was shown, and a
+press without it, or within 2 seconds of the page loading (setting
+`ONBOARDING_PURCHASE_MIN_SECONDS`), shows the page again instead of deciding: mail scanners
+that open links, or even press their buttons, cannot decide a request. After the press the
+browser is sent back to the link, so reloading never presses again. The page then says what is
+true now: a second press, a double tap or a page reloaded mid-way still shows **Approved,
+thank you** to whoever approved it. "Already decided" is only shown to someone whose decision
+did not count, and it names the outcome and who made it. Two presses at the same moment, from
+the email and from Discord say, count once.
+
+**Venmo reimbursements.** When a reimbursement to be paid by Venmo is fully approved, whoever
+holds the `venmo-account-holder` tag gets an email (whom to pay, the amount, their Venmo
+`@handle`, the request) and a task in the **Venmo reimbursements** project, assigned to the
+Dolibarr login linked to their member card and due in 3 days, with reminders every 2 days.
+**Mark reimbursed** (or cancelling the request) closes the task. Nobody holding the tag, a
+holder without a login, or a request without a handle: an alert to the alerts address (or
+Discord), and the treasurer is emailed as before and can pay it.
+
 **Roles are tags on member cards**, so nobody is hard-coded. Open a member, go to the
 Tags/Categories tab and tick the role: `president`, `vice-president`, `secretary`, `treasurer`
 or `director` for the board, and `<zone>-boss` for a zone, in lower case with hyphens
@@ -1085,13 +1103,13 @@ With a **Voting channel ID** set as well, member votes (see Member votes) run on
 - Ballots on Discord go out with the 15-minute job, at most 40 a run (5 when the vote panel
   is open), so a large roll takes a few runs; emails go out as before.
 
-### Updating to 0.31
+### Updating to 0.33
 
 Nothing to do in Dolibarr. Make the voting channel (members may view it and send messages in
 threads, not send messages in the channel), give the bot there the approvals channel's
 permissions plus **Create Public Threads**, and set **Voting channel ID**.
 
-### Updating to 0.30
+### Updating to 0.32
 
 Nothing to do: the new questions use the same table and settings. While **Only these
 people, for now** lists anyone, nobody else is asked on Discord.
