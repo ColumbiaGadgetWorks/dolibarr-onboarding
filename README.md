@@ -1063,6 +1063,10 @@ User ID; needs Developer Mode). When it is empty, the website looks up their **D
 handle** in the server the first time and the ID is kept on the card. The setup page lists
 everyone who may be asked and whether Discord can reach them.
 
+One Discord account, one member card: when an earlier active card already has the same user
+ID or handle (case and a leading `@` ignored), the later card is reached by email only, so
+nobody gets two ballots. The setup page shows it as "Same Discord account as …".
+
 **Send me a test on Discord** (under "Who is asked on Discord") asks only the person pressing
 it, found by the email on their Dolibarr user, with buttons that change nothing. **Only these
 people, for now** limits Discord to the emails listed, so it can be tried out quietly;

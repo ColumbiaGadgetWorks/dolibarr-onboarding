@@ -187,10 +187,37 @@ class OnboardingDiscord
 	 */
 	private function person($m)
 	{
-		if (!$m || ($m->discord_id === '' && $m->discord_handle === '') || !self::allowed($m->email)) {
+		if (!$m || ($m->discord_id === '' && $m->discord_handle === '') || !self::allowed($m->email) || $this->sharedWith($m) !== '') {
 			return null;
 		}
 		return array('user_id' => $m->discord_id, 'username' => ltrim($m->discord_handle, '@'));
+	}
+
+	/**
+	 * One Discord account, one member card. When an earlier active card already has the
+	 * same Discord user ID or handle, this card is reached by email only, so nobody gets
+	 * two ballots or two copies of a question.
+	 *
+	 * @param object $m Member from member()
+	 * @return string Email on the earlier card, '' when there is none
+	 */
+	private function sharedWith($m)
+	{
+		$same = array();
+		if ($m->discord_id !== '') {
+			$same[] = "e.discord_id = '".$this->db->escape($m->discord_id)."'";
+		}
+		$handle = strtolower(ltrim($m->discord_handle, '@'));
+		if ($handle !== '') {
+			$same[] = "LOWER(TRIM(LEADING '@' FROM TRIM(e.discord_handle))) = '".$this->db->escape($handle)."'";
+		}
+		if (!$same) {
+			return '';
+		}
+		$p = $this->db->prefix();
+		$res = $this->db->query("SELECT a.email FROM ".$p."adherent AS a JOIN ".$p."adherent_extrafields AS e ON e.fk_object = a.rowid WHERE a.rowid < ".((int) $m->rowid)." AND a.statut = 1 AND a.entity IN (".getEntity('adherent').") AND (".implode(' OR ', $same).") ORDER BY a.rowid LIMIT 1");
+		$o = $res ? $this->db->fetch_object($res) : null;
+		return $o ? (string) $o->email : '';
 	}
 
 	/**
@@ -239,6 +266,33 @@ class OnboardingDiscord
 	}
 
 	/**
+	 * Where Discord calls go: the website's /api/discord/notify. The hidden constant
+	 * ONBOARDING_DISCORD_URL (no setup field; the sandbox tests use it) can send them
+	 * elsewhere, but only to the website's own host or to a sandbox host: a name with no
+	 * dot, such as a Docker service. The calls carry the website key, so any other
+	 * address is ignored and logged.
+	 *
+	 * @param string $base ONBOARDING_WEBSITE_URL without the trailing slash
+	 * @return string URL
+	 */
+	public static function notifyUrl($base)
+	{
+		$default = $base.'/api/discord/notify';
+		$over = trim(getDolGlobalString('ONBOARDING_DISCORD_URL'));
+		if ($over === '') {
+			return $default;
+		}
+		$scheme = strtolower((string) parse_url($over, PHP_URL_SCHEME));
+		$host = strtolower((string) parse_url($over, PHP_URL_HOST));
+		$own = strtolower((string) parse_url($base, PHP_URL_HOST));
+		if (in_array($scheme, array('http', 'https'), true) && $host !== '' && ($host === $own || (strpos($host, '.') === false && strpos($host, ':') === false))) {
+			return $over;
+		}
+		dol_syslog('onboarding: ONBOARDING_DISCORD_URL ignored: only the website host or a sandbox host may be used', LOG_WARNING);
+		return $default;
+	}
+
+	/**
 	 * POST to the Worker.
 	 *
 	 * @param array<string,mixed> $payload What to do
@@ -252,8 +306,7 @@ class OnboardingDiscord
 			return null;
 		}
 		require_once DOL_DOCUMENT_ROOT.'/core/lib/geturl.lib.php';
-		// ONBOARDING_DISCORD_URL (no setup field) sends only this elsewhere: the sandbox tests use it.
-		$r = getURLContent(getDolGlobalString('ONBOARDING_DISCORD_URL', $base.'/api/discord/notify'), 'POSTALREADYFORMATED', json_encode($payload), 1, array('Content-Type: application/json', 'X-Onboarding-Key: '.$key), array('http', 'https'), 2);
+		$r = getURLContent(self::notifyUrl($base), 'POSTALREADYFORMATED', json_encode($payload), 1, array('Content-Type: application/json', 'X-Onboarding-Key: '.$key), array('http', 'https'), 2);
 		$code = isset($r['http_code']) ? (int) $r['http_code'] : 0;
 		$json = isset($r['content']) ? json_decode((string) $r['content'], true) : null;
 		if ($code == 200 && is_array($json) && !empty($json['ok'])) {
@@ -812,11 +865,12 @@ class OnboardingDiscord
 		$rows = array();
 		foreach ($out as $email => $o) {
 			$m = $this->member($email);
+			$shared = $m ? $this->sharedWith($m) : '';
 			$rows[] = array(
 				'email' => $email,
 				'name' => $m ? trim($m->firstname.' '.$m->lastname) : '(no member card)',
 				'why' => implode(', ', array_unique($o['why'])),
-				'discord' => !$m ? 'No member card with this email: email only' : (!self::allowed($email) ? 'Not in "Only these people, for now": email only' : ($m->discord_id !== '' ? 'User ID '.$m->discord_id : ($m->discord_handle !== '' ? 'Handle '.$m->discord_handle.' (looked up when first asked)' : 'Not on Discord: email only'))),
+				'discord' => !$m ? 'No member card with this email: email only' : (!self::allowed($email) ? 'Not in "Only these people, for now": email only' : ($shared !== '' ? 'Same Discord account as '.$shared.': email only' : ($m->discord_id !== '' ? 'User ID '.$m->discord_id : ($m->discord_handle !== '' ? 'Handle '.$m->discord_handle.' (looked up when first asked)' : 'Not on Discord: email only')))),
 			);
 		}
 		return $rows;
