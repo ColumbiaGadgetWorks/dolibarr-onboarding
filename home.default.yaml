@@ -10,14 +10,19 @@
 #                       signups_in_progress  new_this_month
 #                       dues_this_month  dues_last_month
 #                       unmatched_payments  emails_waiting
+#                       purchases_to_pay  purchases_paid_this_month
 #   show: list        one of: recent_payments  new_members  expiring
 #                       upcoming_trainings  open_deadlines
-#                     (limit: how many lines, default 8)
+#                     (limit: how many lines, default 8). A list with
+#                     nothing in it is left out; "empty: show" keeps it.
 #   show: links       "- Label: address" lines; addresses start at Dolibarr's
 #                     root (/adherents/list.php) or are full links (https://...).
 #                     Each button gets an icon picked from its address; to
 #                     choose one, end the line with " | fa-name", any Font
 #                     Awesome 5 icon (- Wiki: https://... | fa-book).
+#                     "- group: Name" starts a new row with a small heading.
+#                     A button whose page someone may not open is left out
+#                     for them (admin pages and scheduled jobs: admins only).
 #                     "- Update module: update" is the green Update from GitHub
 #                     button (admins only).
 #   show: widget      any Dolibarr home page widget by its file name,
@@ -31,18 +36,45 @@ sections:
     show: attention
     width: full
 
+  - title: Quick links
+    show: links
+    width: full
+    links:
+      - group: Members
+      - List members: /adherents/list.php?statut=1
+      - New member: /adherents/card.php?action=create
+      - Onboarding: /custom/onboarding/applicants.php
+      - Unmatched payments: /custom/onboarding/payments.php
+      - Trainings: /custom/onboarding/trainings.php
+      - group: Money
+      - Purchase requests: /custom/onboarding/purchases.php
+      - Reconcile bank accounts: /custom/onboarding/reconcile.php
+      - Bank accounts: /compta/bank/list.php
+      - Yearly filings: /custom/onboarding/filings.php
+      - group: Reminders and setup
+      - Deadline reminders: /custom/onboarding/deadlines.php
+      - Email approval: /custom/onboarding/mailgate.php
+      - Scheduled jobs: /cron/list.php
+      - Onboarding setup: /custom/onboarding/admin/setup.php
+      - Update module: update
+
   - title: Members
     show: numbers
     numbers: [active_members, paying_givebutter, paying_paypal, paying_check, scholarship, expired, signups_in_progress, new_this_month]
 
-  - title: Dues
+  - title: Money
     show: numbers
-    numbers: [dues_this_month, dues_last_month, unmatched_payments, emails_waiting]
+    numbers: [dues_this_month, dues_last_month, unmatched_payments, purchases_to_pay, purchases_paid_this_month, emails_waiting]
 
   - title: Recent dues payments
     show: list
     list: recent_payments
     limit: 8
+    empty: show
+
+  - title: Bank accounts
+    show: widget
+    widget: box_comptes.php
 
   - title: Upcoming trainings
     show: list
@@ -51,25 +83,3 @@ sections:
   - title: Deadlines
     show: list
     list: open_deadlines
-
-  - title: Quick links
-    show: links
-    links:
-      - List members: /adherents/list.php?statut=1
-      - New member: /adherents/card.php?action=create
-      - Onboarding: /custom/onboarding/applicants.php
-      - Unmatched payments: /custom/onboarding/payments.php
-      - Email approval: /custom/onboarding/mailgate.php
-      - Trainings: /custom/onboarding/trainings.php
-      - Purchase requests: /custom/onboarding/purchases.php
-      - Deadline reminders: /custom/onboarding/deadlines.php
-      - Yearly filings: /custom/onboarding/filings.php
-      - Reconcile bank accounts: /custom/onboarding/reconcile.php
-      - Bank accounts: /compta/bank/list.php
-      - Scheduled jobs: /cron/list.php
-      - Onboarding setup: /custom/onboarding/admin/setup.php
-      - Update module: update
-
-  - title: Bank accounts
-    show: widget
-    widget: box_comptes.php

@@ -186,6 +186,7 @@ $sections = array(
 	),
 	'CGW home page' => array(
 		'ONBOARDING_HOME_YAML' => array('Layout', 'area', 'What the CGW home page (top menu CGW) shows, in YAML. The comments at the top of the text explain every option. Reset layout (at the top of this page) goes back to the recommended one.'),
+		'ONBOARDING_HIDE_TOPMENUS' => array('Hide top menus', 'text', 'Top menus to hide for everyone, by code, separated by commas: billing (Billing | Payment), commercial, hrm, products, project, accountancy, ecm, agenda, ticket, tools, home. For a menu whose module must stay on, such as Invoices, which Accounting needs. The pages still open from their addresses; turning a module off is the way to remove one.'),
 	),
 	'Security' => array(
 		'ONBOARDING_SECURITY_EMAIL' => array('Security owner email', 'text', 'Warned before a login is disabled, and sent the list of other accounts to remove the person from. Comma separated. Empty: whoever holds the security tag, or with nobody tagged, the secretary.'),

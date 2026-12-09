@@ -32,7 +32,7 @@ class modOnboarding extends DolibarrModules
 		$this->picto = 'members';
 		// mail: email approval may hold any email Dolibarr sends (class/actions_onboarding.class.php).
 		// css: the CGW top menu entry in CGW green.
-		$this->module_parts = array('hooks' => array('mail'), 'css' => array('/onboarding/css/onboarding.css'));
+		$this->module_parts = array('hooks' => array('mail'), 'css' => array('/onboarding/css/onboarding.css.php'));
 		$this->dirs = array('/onboarding/applicant');
 		$this->config_page_url = array('setup.php@onboarding');
 		$this->hidden = false;
