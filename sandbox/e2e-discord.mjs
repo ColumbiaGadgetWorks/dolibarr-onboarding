@@ -131,9 +131,9 @@ try {
   const d1 = both.find((d) => /^Approved/.test(d.text || ''));
   assert.ok(d1, JSON.stringify(both));
   assert.equal(d1.ok, true, JSON.stringify(d1));
-  const other = both.find((d) => d !== d1);
-  assert.equal(other.ok, true, JSON.stringify(other));
-  assert.match(other.text, /^Already (settled|being handled)/, 'the second press does nothing');
+  const second = both.find((d) => d !== d1);
+  assert.equal(second.ok, true, JSON.stringify(second));
+  assert.match(second.text, /^Already (settled|being handled)/, 'the second press does nothing');
   assert.equal(JSON.parse(pu('show', String(id1))).status, 'approved');
   assert.equal((await subjects(roy)).filter((s) => s.endsWith(': approved')).length, 1, 'the member is told once');
   assert.match((await decide(a1.token, TESS_ID, 'approve')).text, /^Already settled/);
