@@ -564,7 +564,8 @@ if ($job == 'daily') {
 } elseif ($job == 'discord') {
 	// discord set EMAIL FIELD VALUE: discord_id or discord_handle on a member card |
 	// discord get EMAIL | discord const NAME | discord alert KEY SUBJECT BODY |
-	// discord clear KEY MESSAGE | discord rows KIND ID (tokens left out) | discord sweep
+	// discord clear KEY MESSAGE | discord rows KIND ID (tokens left out) | discord sweep |
+	// discord reach EMAIL (1: Discord would be tried) | discord url (where Discord calls go)
 	dol_include_once('/onboarding/class/discord.class.php');
 	$what = isset($argv[2]) ? $argv[2] : '';
 	$p = $db->prefix();
@@ -607,6 +608,10 @@ if ($job == 'daily') {
 		echo json_encode($out)."\n";
 	} elseif ($what == 'sweep') {
 		echo (new OnboardingDiscord($db, $svc))->sweep()."\n";
+	} elseif ($what == 'reach') {
+		echo ((new OnboardingDiscord($db, $svc))->reachable($argv[3]) ? '1' : '0')."\n";
+	} elseif ($what == 'url') {
+		echo OnboardingDiscord::notifyUrl(rtrim(getDolGlobalString('ONBOARDING_WEBSITE_URL'), '/'))."\n";
 	}
 } elseif ($job == 'security') {
 	// Removing logins when a role ends, and old bank data, without waiting for the daily job.

@@ -86,6 +86,31 @@ try {
   setConst('ONBOARDING_DISCORD_EMAIL_TOO', '');
   setConst('ONBOARDING_DISCORD_ONLY', '');
 
+  step('one Discord account, one member card: a later card with the same ID or handle gets email');
+  const dup = `dv-dup-${ts}@example.test`;
+  const dup2 = `dv-dup2-${ts}@example.test`;
+  pu('member', dup, `DV${n}-5`, 'Vic', `Twin${ts}`);
+  pu('member', dup2, `DV${n}-6`, 'Vic', `Triplet${ts}`);
+  assert.equal(dc('set', dup, 'discord_id', VIC_ID), 'ok');
+  assert.equal(dc('set', vic, 'discord_handle', `vic${n}`), 'ok');
+  assert.equal(dc('set', dup2, 'discord_handle', `@Vic${n}`), 'ok');
+  assert.equal(dc('reach', vic), '1', 'the first card keeps Discord');
+  assert.equal(dc('reach', dup), '0', 'same user ID: email only');
+  assert.equal(dc('reach', dup2), '0', 'same handle (case and @ ignored): email only');
+  // Out of the way: the rest of the test counts voters.
+  dc('set', dup, 'discord_id', '');
+  dc('set', dup2, 'discord_handle', '');
+  dc('set', vic, 'discord_handle', '');
+  sql(`UPDATE llx_adherent SET statut = 0 WHERE email IN ('${dup}', '${dup2}')`);
+
+  step('the hidden ONBOARDING_DISCORD_URL goes only to the website host or a sandbox host');
+  setConst('ONBOARDING_DISCORD_URL', 'https://attacker.example/api/discord/notify');
+  assert.equal(dc('url'), 'http://givebutter:8090/api/discord/notify', 'an outside address is ignored');
+  setConst('ONBOARDING_DISCORD_URL', 'http://mock-website:8090/api/discord/notify');
+  assert.equal(dc('url'), 'http://mock-website:8090/api/discord/notify', 'a sandbox host (no dot) is used');
+  setConst('ONBOARDING_DISCORD_URL', '');
+  assert.equal(dc('url'), 'http://givebutter:8090/api/discord/notify');
+
   step('a practice vote: the officers get its steps as buttons in the approvals channel');
   const id = vote('create', '0.04', `Discord practice ${n}`, 'test');
   assert.ok(Number(id) > 0, `vote made: ${id}`);
@@ -214,6 +239,13 @@ try {
   d = await decide(token, SEC_ID, 'open');
   assert.match(d.text, /Voting is open/, JSON.stringify(d));
   assert.equal((await calls('post')).length, 0);
+
+  step('...and only the people on the list get a Discord ballot; the others are emailed');
+  vote('run', '0');
+  const asks = (await calls('ask')).filter((c) => c.channel === VCHANNEL);
+  assert.ok(asks.some((c) => c.person.user_id === SEC_ID && /^Your ballot: /.test(c.card.title)), 'the Secretary, on the list, gets a ballot on Discord');
+  assert.deepEqual(asks.filter((c) => c.person.user_id !== SEC_ID).map((c) => c.person.user_id), [], 'nobody off the list is asked on Discord');
+  assert.ok((await subjects(vic)).some((s) => s.startsWith(`Your ballot: Discord annual ${n}`)), 'on Discord but not on the list: an email ballot');
 
   console.log('\nall Discord vote checks passed');
 } finally {
