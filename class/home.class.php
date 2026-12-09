@@ -32,6 +32,8 @@ class OnboardingHome
 		'dues_last_month' => 'Dues last month',
 		'unmatched_payments' => 'Unmatched payments',
 		'emails_waiting' => 'Emails waiting for approval',
+		'purchases_to_pay' => 'Approved purchases, not paid',
+		'purchases_paid_this_month' => 'Purchases paid this month',
 	);
 
 	/** What MAIN_LANDING_PAGE holds when the CGW home page is the landing page */
@@ -126,7 +128,12 @@ class OnboardingHome
 			case 'numbers':
 				return $this->numbers(isset($s['numbers']) && is_array($s['numbers']) ? $s['numbers'] : array(), $user);
 			case 'list':
-				return $this->listing((string) $s['list'], max(1, min(50, (int) (isset($s['limit']) ? $s['limit'] : 8))), $user);
+				$html = $this->listing((string) $s['list'], max(1, min(50, (int) (isset($s['limit']) ? $s['limit'] : 8))), $user);
+				// An empty list is left out, unless the section says "empty: show".
+				if ($html === '' && isset($s['empty']) && $s['empty'] == 'show' && $this->listAllowed((string) $s['list'], $user)) {
+					return '<span class="opacitymedium">Nothing to show.</span>';
+				}
+				return $html;
 			case 'links':
 				return $this->links($s['links'], $user);
 			case 'widget':
@@ -144,13 +151,18 @@ class OnboardingHome
 	private function attention($user)
 	{
 		dol_include_once('/onboarding/class/attention.class.php');
-		$rows = '';
-		foreach ((new OnboardingAttention($this->db))->items($user) as $i) {
-			if ($i['count'] > 0) {
-				$rows .= '<tr class="oddeven"><td><a href="'.dol_escape_htmltag($i['url']).'">'.dol_escape_htmltag($i['label']).'</a></td><td class="right"><span class="badge '.($i['urgent'] ? 'badge-status8' : 'badge-status1').'">'.$i['count'].'</span></td></tr>';
-			}
+		// Tiles like the numbers, urgent ones first, with a red or amber edge.
+		$items = array_filter((new OnboardingAttention($this->db))->items($user), function ($i) {
+			return $i['count'] > 0;
+		});
+		usort($items, function ($a, $b) {
+			return (int) $b['urgent'] - (int) $a['urgent'];
+		});
+		$tiles = '';
+		foreach ($items as $i) {
+			$tiles .= self::tile($i['url'], (string) $i['count'], $i['label'], $i['urgent'] ? '#c0392b' : '#d4a017', $i['why']);
 		}
-		return $rows !== '' ? '<table class="noborder centpercent">'.$rows.'</table>' : '<span class="opacitymedium">Nothing needs attention.</span>';
+		return $tiles !== '' ? $tiles : '<span class="opacitymedium">Nothing needs attention.</span>';
 	}
 
 	/**
@@ -258,15 +270,58 @@ class OnboardingHome
 						$url = $base.'mailgate.php';
 					}
 					break;
+				case 'purchases_to_pay':
+				case 'purchases_paid_this_month':
+					if ($user->hasRight('onboarding', 'training', 'read')) {
+						// What was really paid when known, else the estimate.
+						$value = $this->one("SELECT SUM(COALESCE(amount_final, amount)) AS n FROM ".$p."onboarding_purchase WHERE entity = ".((int) $conf->entity).($k == 'purchases_to_pay' ? " AND status = 'approved'" : " AND status = 'paid' AND paid_at >= '".$this->db->idate($month)."'"));
+						$url = $base.'purchases.php';
+						$money = true;
+					}
+					break;
 			}
 			if ($value === null || !isset(self::NUMBERS[$k])) {
 				continue;
 			}
 			$shown = $money ? price($value, 0, '', 1, -1, 0, $conf->currency) : (string) (int) $value;
-			$tiles .= '<a href="'.dol_escape_htmltag($url).'" style="display:inline-block;min-width:9.5em;margin:0 .5em .5em 0;padding:.6em .8em;border:1px solid var(--colortopbordertitle1, #ccc);border-radius:6px;text-decoration:none">';
-			$tiles .= '<span style="display:block;font-size:1.6em;font-weight:600">'.dol_escape_htmltag($shown).'</span><span class="opacitymedium small">'.dol_escape_htmltag(self::NUMBERS[$k]).'</span></a>';
+			$tiles .= self::tile($url, $shown, self::NUMBERS[$k]);
 		}
 		return $tiles;
+	}
+
+	/**
+	 * One number tile: a big figure over a small label, linking to its page.
+	 *
+	 * @param string $url Where it goes
+	 * @param string $value The figure (plain text)
+	 * @param string $label What it counts (plain text)
+	 * @param string $accent '' or a colour for a bar down the left edge
+	 * @param string $why Shown on hover (plain text)
+	 * @return string
+	 */
+	private static function tile($url, $value, $label, $accent = '', $why = '')
+	{
+		$style = 'display:inline-block;vertical-align:top;min-width:9.5em;max-width:16em;margin:0 .5em .5em 0;padding:.6em .8em;border:1px solid var(--colortopbordertitle1, #ccc);border-radius:6px;text-decoration:none';
+		if ($accent !== '') {
+			$style .= ';border-left:5px solid '.$accent;
+		}
+		return '<a href="'.dol_escape_htmltag($url).'" style="'.$style.'"'.($why !== '' ? ' title="'.dol_escape_htmltag($why).'"' : '').'><span style="display:block;font-size:1.6em;font-weight:600">'.dol_escape_htmltag($value).'</span><span class="opacitymedium small">'.dol_escape_htmltag($label).'</span></a>';
+	}
+
+	/**
+	 * @param string $which List name
+	 * @param User $user User
+	 * @return bool Whether this person may see the list at all
+	 */
+	private function listAllowed($which, $user)
+	{
+		if ($which == 'upcoming_trainings') {
+			return $user->hasRight('onboarding', 'training', 'read');
+		}
+		if ($which == 'open_deadlines') {
+			return isModEnabled('project') && $user->hasRight('projet', 'lire');
+		}
+		return $user->hasRight('adherent', 'lire');
 	}
 
 	/**
@@ -329,7 +384,7 @@ class OnboardingHome
 			}
 		}
 		if (!$rows) {
-			return '<span class="opacitymedium">Nothing to show.</span>';
+			return '';
 		}
 		$html = '<table class="noborder centpercent">';
 		foreach ($rows as $r) {
@@ -344,6 +399,10 @@ class OnboardingHome
 	 */
 	private function links($links, $user)
 	{
+		// "- group: Name" starts a new row with a small heading; a group with no
+		// button this person may use is left out, heading included.
+		$groups = array();
+		$name = '';
 		$out = '';
 		foreach ((array) $links as $item) {
 			if (!is_array($item)) {
@@ -351,18 +410,123 @@ class OnboardingHome
 			}
 			foreach ($item as $label => $url) {
 				$url = (string) $url;
+				if ($label === 'group') {
+					$groups[] = array($name, $out);
+					$name = $url;
+					$out = '';
+					continue;
+				}
 				if ($url === 'update') {
 					$out .= $this->updateButton((string) $label, $user);
 					continue;
 				}
-				if (!preg_match('#^(https?://|/)#', $url)) {
+				// "address | fa-icon" picks the icon; else one is chosen from the address.
+				$icon = '';
+				if (preg_match('/^(.*?)\s+\|\s+(fa-[a-z0-9-]+)$/', $url, $m)) {
+					$url = $m[1];
+					$icon = $m[2];
+				}
+				if (!preg_match('#^(https?://|/)#', $url) || !self::linkAllowed($url, $user)) {
 					continue;
 				}
+				if ($icon === '') {
+					$icon = self::linkIcon($url);
+				}
 				$href = strpos($url, '/') === 0 ? DOL_URL_ROOT.$url : $url;
-				$out .= '<a class="butAction" style="margin:0 .4em .4em 0" href="'.dol_escape_htmltag($href).'">'.dol_escape_htmltag((string) $label).'</a>';
+				$out .= '<a class="butAction" style="margin:0 .4em .4em 0" href="'.dol_escape_htmltag($href).'"><i class="fas '.$icon.' paddingright"></i>'.dol_escape_htmltag((string) $label).'</a>';
 			}
 		}
-		return $out;
+		$groups[] = array($name, $out);
+		$html = '';
+		foreach ($groups as $g) {
+			if ($g[1] === '') {
+				continue;
+			}
+			$html .= '<div style="margin-bottom:.3em">'.($g[0] !== '' ? '<div class="opacitymedium small" style="margin-bottom:.2em">'.dol_escape_htmltag($g[0]).'</div>' : '').$g[1].'</div>';
+		}
+		return $html;
+	}
+
+	/**
+	 * Whether a quick link's page will open for this person: Dolibarr's own
+	 * admin pages and scheduled jobs, and the module's pages, by their rights.
+	 * Other addresses are shown to everyone.
+	 *
+	 * @param string $url Quick link address
+	 * @param User $user User
+	 * @return bool
+	 */
+	private static function linkAllowed($url, $user)
+	{
+		if (!empty($user->admin)) {
+			return true;
+		}
+		if (preg_match('#^https?://#', $url)) {
+			return true;
+		}
+		$path = (string) parse_url($url, PHP_URL_PATH);
+		if (strpos($path, '/admin/') !== false || strpos($path, '/cron/') === 0 || strpos($path, '/onboarding/mailgate.php') !== false || strpos($path, '/onboarding/security.php') !== false) {
+			return false;
+		}
+		$rights = array(
+			'/onboarding/applicants.php' => array('onboarding', 'applicant', 'read'),
+			'/onboarding/payments.php' => array('onboarding', 'applicant', 'read'),
+			'/onboarding/trainings.php' => array('onboarding', 'training', 'read'),
+			'/onboarding/purchases.php' => array('onboarding', 'training', 'read'),
+			'/onboarding/filings.php' => array('onboarding', 'filing', 'read'),
+			'/onboarding/deadlines.php' => array('projet', 'lire'),
+			'/onboarding/reconcile.php' => array('banque', 'consolidate'),
+			'/compta/bank/' => array('banque', 'lire'),
+			'/adherents/card.php' => array('adherent', 'creer'),
+			'/adherents/' => array('adherent', 'lire'),
+		);
+		foreach ($rights as $part => $r) {
+			if (strpos($path, $part) !== false) {
+				if ($part == '/adherents/card.php' && strpos($url, 'action=create') === false) {
+					continue; // Only creating a member needs "creer".
+				}
+				return count($r) == 3 ? $user->hasRight($r[0], $r[1], $r[2]) : $user->hasRight($r[0], $r[1]);
+			}
+		}
+		return true;
+	}
+
+	/** Quick link icons by address (the first part that matches wins). */
+	const LINK_ICONS = array(
+		'/adherents/card.php?action=create' => 'fa-user-plus',
+		'/adherents/' => 'fa-users',
+		'/onboarding/applicants.php' => 'fa-clipboard-list',
+		'/onboarding/payments.php' => 'fa-question-circle',
+		'/onboarding/mailgate.php' => 'fa-envelope',
+		'/onboarding/trainings.php' => 'fa-graduation-cap',
+		'/onboarding/purchases.php' => 'fa-shopping-cart',
+		'/onboarding/deadlines.php' => 'fa-bell',
+		'/onboarding/filings.php' => 'fa-file-signature',
+		'/onboarding/reconcile.php' => 'fa-balance-scale',
+		'/onboarding/votes.php' => 'fa-vote-yea',
+		'/onboarding/security.php' => 'fa-shield-alt',
+		'/onboarding/attention.php' => 'fa-exclamation-circle',
+		'/onboarding/admin/setup.php' => 'fa-cog',
+		'/compta/bank/' => 'fa-university',
+		'/cron/' => 'fa-clock',
+		'/comm/action/' => 'fa-calendar-alt',
+		'/ecm/' => 'fa-folder-open',
+		'/projet/' => 'fa-project-diagram',
+		'/knowledgemanagement/' => 'fa-book',
+	);
+
+	/**
+	 * @param string $url Quick link address
+	 * @return string Font Awesome icon class
+	 */
+	private static function linkIcon($url)
+	{
+		foreach (self::LINK_ICONS as $part => $icon) {
+			if (strpos($url, $part) !== false) {
+				return $icon;
+			}
+		}
+		return preg_match('#^https?://#', $url) ? 'fa-external-link-alt' : 'fa-link';
 	}
 
 	/**
@@ -384,7 +548,7 @@ class OnboardingHome
 		$newer = $latest !== '' && version_compare($latest, OnboardingSelfUpdate::installed(), '>');
 		$setup = dol_buildpath('/onboarding/admin/setup.php', 1);
 		$style = 'margin:0 .4em .4em 0;background:#2d6a4f;border-color:#2d6a4f;color:#fff';
-		$text = dol_escape_htmltag($label).($newer ? ' to '.dol_escape_htmltag($latest) : '');
+		$text = '<i class="fas fa-sync-alt paddingright"></i>'.dol_escape_htmltag($label).($newer ? ' to '.dol_escape_htmltag($latest) : '');
 		if (OnboardingSelfUpdate::cannotWrite() !== '') {
 			return '<a class="butAction" style="'.$style.'" href="'.$setup.'#module-updates">'.$text.'</a>';
 		}

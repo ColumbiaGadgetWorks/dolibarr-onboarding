@@ -1103,6 +1103,26 @@ With a **Voting channel ID** set as well, member votes (see Member votes) run on
 - Ballots on Discord go out with the 15-minute job, at most 40 a run (5 when the vote panel
   is open), so a large roll takes a few runs; emails go out as before.
 
+### Updating to 0.34
+
+Update the module from the setup page (it turns itself off and on, which loads its new style
+sheet). The CGW home page changes:
+
+- Quick links come right after Needs attention, in groups (Members, Money, Reminders and
+  setup), each with an icon; Members is now **List members**. A button whose page someone may
+  not open is left out for them.
+- Needs attention shows tiles like the numbers, urgent ones first with a red edge.
+- Dues is now **Money**, with approved purchases not yet paid and purchases paid this month.
+- Upcoming trainings and Deadlines are left out when empty (`empty: show` keeps a list).
+- A half-width section stays half wide when it is alone on its row (Bank accounts).
+
+A layout saved on the setup page keeps its own sections; **Reset layout to recommended** takes
+the new ones.
+
+New setting **Hide top menus** (CGW home page section): top menu codes to hide for everyone,
+e.g. `billing` for Billing | Payment, whose Invoices and Taxes modules must stay on for
+Accounting.
+
 ### Updating to 0.33
 
 Nothing to do in Dolibarr. Make the voting channel (members may view it and send messages in

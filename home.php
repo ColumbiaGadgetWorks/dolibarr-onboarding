@@ -39,7 +39,8 @@ foreach ($sections as $s) {
 		continue; // Nothing this person may see.
 	}
 	$full = isset($s['width']) && $s['width'] == 'full';
-	print '<div style="flex:1 1 '.($full ? '100%' : 'calc(50% - 1em)').';min-width:300px;box-sizing:border-box">';
+	// A half section stays half wide when it is alone on its row (no flex-grow).
+	print '<div style="flex:'.($full ? '1 1 100%' : '0 1 calc(50% - .5em)').';min-width:300px;box-sizing:border-box">';
 	print '<table class="noborder centpercent"><tr class="liste_titre"><td>'.dol_escape_htmltag(isset($s['title']) ? (string) $s['title'] : '').'</td></tr>';
 	print '<tr><td style="padding-top:.6em">'.$html.'</td></tr></table>';
 	print '</div>';
