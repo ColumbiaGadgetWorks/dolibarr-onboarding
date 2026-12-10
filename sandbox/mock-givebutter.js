@@ -14,7 +14,7 @@
 //   6. Stands in for the website's /api/discord/notify (Discord approvals),
 //      recording each call; see /control/discord.
 //   7. Refunds a payment (POST /control/refund {id, partial, days_ago}) and
-//      makes payouts to the bank (POST /control/payout {amount, fee, days_ago}),
+//      makes payouts into the wallet (POST /control/payout {amount, fee, days_ago}),
 //      listed by GET /v1/payouts.
 //
 // Environment:
