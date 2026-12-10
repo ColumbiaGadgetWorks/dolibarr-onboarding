@@ -639,7 +639,12 @@ ACCTVERIFY => 4900 Other income (account checks)
 					$from = min($from, $r['date']);
 					$to = max($to, $r['date']);
 				}
-				return array('begin' => array('date' => date('Y-m-d', strtotime($from.' 12:00:00') - 86400), 'balance' => (float) $begin), 'end' => array('date' => $to, 'balance' => (float) $end));
+				// A Venmo statement is a calendar month: its balances are at the month's start and
+				// end (an entry typed on the 31st for the month is in it), or, for the month not
+				// over yet, at its last payment.
+				$last = date('Y-m-t', strtotime($to.' 12:00:00'));
+				$today = date('Y-m-d', OnboardingService::now());
+				return array('begin' => array('date' => date('Y-m-d', strtotime(substr($from, 0, 8).'01 12:00:00') - 86400), 'balance' => (float) $begin), 'end' => array('date' => $last < $today ? $last : $to, 'balance' => (float) $end));
 			}
 		}
 		return null;
@@ -939,6 +944,7 @@ ACCTVERIFY => 4900 Other income (account checks)
 	 * Statement lines with no unreconciled entry that need no person:
 	 * - an entry of that amount nearby was reconciled earlier, by hand or before
 	 *   this page (and no other statement line claims it): matched to it;
+	 * - then lines adding up to an entry typed as one total (lumps());
 	 * - the same transaction from another upload of the account (a CSV and the
 	 *   PDF of the same month) that is already matched: left out as a duplicate.
 	 *
@@ -949,7 +955,6 @@ ACCTVERIFY => 4900 Other income (account checks)
 	{
 		$p = $this->db->prefix();
 		$w = self::window();
-		$this->lumps($accountId, $user);
 		$this->transfers($accountId, $user);
 		$open = array();
 		$res = $this->db->query("SELECT rowid, fk_file, dateo, amount, alt_amount, ref FROM ".$p."onboarding_stmt WHERE fk_account = ".((int) $accountId)." AND status = 'open' ORDER BY dateo, rowid");
@@ -989,6 +994,15 @@ ACCTVERIFY => 4900 Other income (account checks)
 				unset($free[$best[1]][$best[2]], $open[$id]);
 			}
 		}
+		// Only then entries typed as one total: a line that has an entry of its own already
+		// is never taken into a total (a $4 payment's entry is not four $1 sodas').
+		$this->lumps($accountId, $user);
+		$still = array();
+		$res = $this->db->query("SELECT rowid FROM ".$p."onboarding_stmt WHERE fk_account = ".((int) $accountId)." AND status = 'open'");
+		while ($res && ($o = $this->db->fetch_object($res))) {
+			$still[(int) $o->rowid] = true;
+		}
+		$open = array_intersect_key($open, $still);
 		// The same line from another upload, already matched. On an account fed by Venmo's
 		// emails, two lines with different Venmo transaction ids are two payments, however
 		// alike: a second $1 soda a few days after the first is not a copy of it.

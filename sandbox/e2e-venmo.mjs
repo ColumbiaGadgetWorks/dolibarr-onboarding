@@ -151,7 +151,13 @@ try {
     ',,,,,,,,,,,,,,,,,$3.11,$4.00,$0.11,,$0.11,"In case of errors\n   (multi-line disclaimer)\n"',
     'Account Statement - (@columbiagadgetworks) ,,,,,,,,,,,,,,,,,,,,,,'].join('\n');
   assert.match(tick(['reconcile', 'upload', vmo, 'venmo-new.csv'], csv2), /1 transactions read/, 'the card-paid payment never touched the Venmo balance');
-  assert.equal(sql(`SELECT CONCAT(ROUND(begin_balance, 2), ' ', ROUND(end_balance, 2), ' ', end_date) FROM llx_onboarding_stmt_file WHERE fk_account = ${Number(vmo)} AND original = 'venmo-new.csv'`), `3.11 4.00 ${day(-6)}`);
+  assert.equal(sql(`SELECT CONCAT(ROUND(begin_balance, 2), ' ', ROUND(end_balance, 2), ' ', end_date) FROM llx_onboarding_stmt_file WHERE fk_account = ${Number(vmo)} AND original = 'venmo-new.csv'`), `3.11 4.00 ${day(-6)}`.replace(/ \S+$/, () => {
+    // A calendar month: its end, or the last payment while the month is not over.
+    const d = new Date(day(-6) + 'T12:00:00Z');
+    const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+    return ' ' + (end < day(0) ? end : day(-6));
+  }));
+  assert.equal(sql(`SELECT begin_date FROM llx_onboarding_stmt_file WHERE fk_account = ${Number(vmo)} AND original = 'venmo-new.csv'`), new Date(Date.parse(day(-6).slice(0, 8) + '01T12:00:00Z') - 86400e3).toISOString().slice(0, 10), 'the day before the month starts');
 
   step('a second $1 soda a few days after one from a statement is a payment of its own');
   assert.match((await send({ payments: [{ id: id(12), date: day(-2), kind: 'in', amount: 1, name: 'Pat Example', note: '\u{1F4B8} to Columbia Gadget Works' }] })).result, /1 new payments/);
@@ -175,6 +181,15 @@ try {
   assert.equal(sql(`SELECT COUNT(*) FROM llx_onboarding_stmt WHERE ref = '${id(13)}'`), '0', 'gone from the statement');
   assert.equal(sql(`SELECT COUNT(*) FROM llx_onboarding_stmt_file WHERE fk_account = ${Number(vmo)} AND original = 'venmo-new.csv'`), '1', 'still one record of the statement');
   assert.equal(Number(json('reconcile', 'lines', vmo).find((l) => l.rowid === sale).rappro), 1, 'the entry it matched stays, for a person');
+
+  step('payments that have entries of their own are never taken into an entry typed as one total');
+  const sodas = [line(vmo, -20, 1, 'Soda typed alone'), line(vmo, -19, 1, 'Soda typed alone')];
+  sql(`UPDATE llx_bank SET rappro = 1, num_releve = 'hand' WHERE rowid IN (${sodas.map(Number).join(',')})`);
+  const total = line(vmo, -18, 2, 'Venmo sales typed as one total');
+  const soda = (n, d) => `"""${id(n)}""",${us(day(d))},18:00:00,Payment,Complete,Soda,Pat Example,Columbia Gadget Works,+ $1.00,0,0,$1.00,0,0,FALSE,(None),Venmo balance,0,0,0,Venmo,0,(None)`;
+  tick(['reconcile', 'upload', vmo, 'venmo-sodas.csv'], [HDR, soda(20, -20), soda(21, -19)].join('\n'));
+  assert.equal(sql(`SELECT GROUP_CONCAT(note ORDER BY rowid) FROM llx_onboarding_stmt WHERE ref IN ('${id(20)}', '${id(21)}')`), 'already,already', 'matched to their own entries');
+  assert.equal(Number(json('reconcile', 'lines', vmo).find((l) => l.rowid === total).rappro), 0, 'the total waits for its own payment');
 
   step('silence is noticed');
   assert.match(tick(['venmo', 'daily']), /last report/);
