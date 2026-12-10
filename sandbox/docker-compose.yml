@@ -70,7 +70,7 @@ services:
       - ./mock-givebutter.js:/app/mock-givebutter.js:ro
 
   mail:
-    image: axllent/mailpit:latest
+    image: axllent/mailpit:v1.34.1
     ports:
       - "8025:8025"
 
