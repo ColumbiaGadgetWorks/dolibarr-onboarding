@@ -44,6 +44,8 @@ if ($canwrite && $action !== '') {
 		}
 	} elseif ($action == 'paypal') {
 		$msgs[] = $rec->paypal($user);
+	} elseif ($action == 'givebutter') {
+		$msgs[] = $rec->givebutter($user);
 	} elseif ($action == 'again') {
 		$n = 0;
 		foreach ($rec->accounts() as $a) {
@@ -98,6 +100,7 @@ print '<p class="opacitymedium">Reconciling means checking every entry in Doliba
 
 $accounts = $rec->accounts();
 $ppAcc = $rec->paypalAccount();
+$gbAcc = $rec->givebutterAccount();
 $token = '<input type="hidden" name="token" value="'.newToken().'">';
 
 print '<table class="noborder centpercent"><tr class="liste_titre"><td>Account</td><td class="right">Not reconciled</td><td class="right">Late</td><td>Oldest</td><td>Last statement</td><td>To check</td><td></td></tr>';
@@ -112,6 +115,9 @@ foreach ($accounts as $a) {
 	print '<td>'.($check ? '<a href="#acct-'.((int) $a->rowid).'"><span class="badge badge-warning">'.$check.'</span></a>' : '').'</td><td class="right">';
 	if ($canwrite && (int) $a->rowid === $ppAcc && OnboardingPaypal::configured()) {
 		print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'" class="inline-block">'.$token.'<input type="hidden" name="action" value="paypal"><button type="submit" class="butAction smallpaddingimp">Reconcile with PayPal now</button></form>';
+	}
+	if ($canwrite && (int) $a->rowid === $gbAcc && getDolGlobalString('ONBOARDING_GB_API_KEY') !== '') {
+		print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'" class="inline-block">'.$token.'<input type="hidden" name="action" value="givebutter"><button type="submit" class="butAction smallpaddingimp">Reconcile with Givebutter now</button></form>';
 	}
 	print '</td></tr>';
 }

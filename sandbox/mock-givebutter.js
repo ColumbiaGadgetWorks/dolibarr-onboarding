@@ -13,6 +13,9 @@
 //      changed with POST /control/doc {doc, text}.
 //   6. Stands in for the website's /api/discord/notify (Discord approvals),
 //      recording each call; see /control/discord.
+//   7. Refunds a payment (POST /control/refund {id, partial, days_ago}) and
+//      makes payouts to the bank (POST /control/payout {amount, fee, days_ago}),
+//      listed by GET /v1/payouts.
 //
 // Environment:
 //   WEBHOOK_URL        where webhooks go
@@ -60,6 +63,28 @@ async function deliver(event, data) {
     entry.status = `failed: ${e.message}`;
   }
   return entry;
+}
+
+const payouts = []; // newest first, as Givebutter lists them
+const ago = (days) => new Date(Date.now() - Number(days || 0) * 86400000).toISOString();
+
+// A refund: the status changes, and the transaction's own record says when.
+// Givebutter's documentation gives "refunded" as a string in places: so here.
+function refund({ id, partial, days_ago }) {
+  const t = transactions.find((x) => x.id === id);
+  if (!t) return null;
+  t.status = partial ? 'partially_refunded' : 'refunded';
+  t.transactions = [{ id: `${t.id}_c`, amount: t.amount, refunded: 'true', refunded_at: ago(days_ago) }];
+  t.updated_at = iso();
+  return t;
+}
+
+function payout({ amount, fee, days_ago }) {
+  const a = Number(amount);
+  const f = Number(fee || 0);
+  const p = { id: `po_${++seq}`, campaign_id: null, method: 'bank', status: 'paid', amount: a, fee: f, tip: 0, payout: Math.round((a - f) * 100) / 100, currency: 'USD', paid_at: ago(days_ago), created_at: ago(days_ago), updated_at: iso() };
+  payouts.unshift(p);
+  return p;
 }
 
 function charge(plan, campaign = CAMPAIGN) {
@@ -334,6 +359,7 @@ http.createServer(async (req, res) => {
     if (path.startsWith('/v1/')) {
       if (!/^Bearer \S+/.test(req.headers.authorization || '')) return json(res, 401, { message: 'Unauthenticated.' });
       if (path === '/v1/transactions') return json(res, 200, { data: transactions, links: { next: null }, meta: { total: transactions.length } });
+      if (path === '/v1/payouts') return json(res, 200, { data: payouts, links: { next: null }, meta: { total: payouts.length } });
       if (path === '/v1/webhooks' && req.method === 'POST') {
         const b = await readBody(req);
         if (!b.url) return json(res, 422, { message: 'The url field is required.' });
@@ -460,6 +486,8 @@ ${RETURN_URL ? `<p><a href="${esc(RETURN_URL)}">Back to the signup</a></p>` : ''
 
     // JSON control API, used by the automated test.
     if (path === '/control/pay' && req.method === 'POST') return json(res, 200, await pay(await readBody(req)));
+    if (path === '/control/refund' && req.method === 'POST') { const r = refund(await readBody(req)); return r ? json(res, 200, r) : json(res, 404, {}); }
+    if (path === '/control/payout' && req.method === 'POST') return json(res, 200, payout(await readBody(req)));
     m = path.match(/^\/control\/plan\/([^/]+)\/(charge|fail|cancel|resume)$/);
     if (m && req.method === 'POST') { const r = await planAction(m[1], m[2]); return r ? json(res, 200, r) : json(res, 404, {}); }
     if (path === '/control/resend' && req.method === 'POST') {

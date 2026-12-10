@@ -239,6 +239,110 @@ class OnboardingGbBank
 	}
 
 	/**
+	 * Whether Givebutter refunded a transaction. Its documentation gives the
+	 * flag as a boolean in one place and a string in another, and a refund
+	 * shows in the status too, so all three are read.
+	 *
+	 * @param array $t TransactionResource
+	 * @return array{partial:bool,when:int}|null Null when not refunded
+	 */
+	public static function refundOf($t)
+	{
+		$status = strtolower(isset($t['status']) ? (string) $t['status'] : '');
+		$subs = isset($t['transactions']) && is_array($t['transactions']) ? $t['transactions'] : array();
+		$flag = function ($v) {
+			if (is_bool($v)) {
+				return $v;
+			}
+			$v = strtolower(trim((string) $v));
+			return $v !== '' && !in_array($v, array('false', '0', 'no', 'null'), true);
+		};
+		$refunded = strpos($status, 'refund') !== false || (isset($t['refunded']) && $flag($t['refunded']));
+		$when = !empty($t['refunded_at']) ? strtotime((string) $t['refunded_at']) : 0;
+		foreach ($subs as $s) {
+			if (is_array($s) && isset($s['refunded']) && $flag($s['refunded'])) {
+				$refunded = true;
+				$when = $when ? $when : (!empty($s['refunded_at']) ? strtotime((string) $s['refunded_at']) : 0);
+			}
+		}
+		if (!$refunded) {
+			return null;
+		}
+		if (!$when) {
+			$when = !empty($t['updated_at']) ? strtotime((string) $t['updated_at']) : 0;
+		}
+		return array('partial' => strpos($status, 'partial') !== false, 'when' => $when ? $when : OnboardingService::now());
+	}
+
+	/**
+	 * Enter a refund on the Givebutter bank account, once: the payment back out,
+	 * on the same accounting account as the payment. Givebutter keeps its fee,
+	 * so the fee line stays. The payment is entered first if it never was. A
+	 * partial refund does not say how much went back, so a person is told
+	 * instead; a refunded member's dues or tab top-up is told too, as the
+	 * membership or the tab may need changing.
+	 *
+	 * @param array $t TransactionResource
+	 * @param string $kind dues, training, tab or donation
+	 * @param array{partial:bool,when:int} $info From refundOf()
+	 * @return string What was done, '' when nothing is entered (no account)
+	 */
+	public function refund($t, $kind, $info)
+	{
+		global $conf;
+		$txid = isset($t['id']) ? (string) $t['id'] : '';
+		$acc = $this->account();
+		if ($txid === '' || !$acc || !in_array($kind, self::KINDS, true)) {
+			return '';
+		}
+		$p = $this->db->prefix();
+		$find = function () use ($p, $txid, $conf) {
+			$res = $this->db->query("SELECT rowid, amount, fk_bank, fk_bank_refund, note FROM ".$p."onboarding_gb_bank WHERE gb_transaction_id = '".$this->db->escape($txid)."' AND entity = ".((int) $conf->entity));
+			return $res ? $this->db->fetch_object($res) : null;
+		};
+		$row = $find();
+		if (!$row) {
+			$this->record($t, $kind);
+			$row = $find();
+		}
+		if (!$row || (int) $row->fk_bank <= 0) {
+			return 'bank: refund, but the payment is not on the account (offline, or not entered yet)';
+		}
+		if ((int) $row->fk_bank_refund > 0) {
+			return 'bank: refund already entered';
+		}
+		$label = self::label($t, $kind);
+		if ($info['partial']) {
+			if ($row->note !== 'partial refund: told a person') {
+				$this->db->query("UPDATE ".$p."onboarding_gb_bank SET note = 'partial refund: told a person' WHERE rowid = ".((int) $row->rowid));
+				$this->svc->alert('gb_refund_'.$txid, 'Givebutter partial refund: '.$label, "Givebutter refunded part of this payment, and does not say how much:\n\n".$label.', '.price((float) $row->amount).' on '.dol_print_date($info['when'], 'day').' (Givebutter transaction '.$txid.").\n\nEnter the refund on the Givebutter bank account by hand (a negative line with the amount Givebutter shows, on the same accounting account as the payment). The daily Givebutter reconciling ticks it off.");
+			}
+			return 'bank: partial refund, a person was told';
+		}
+		// Claim the refund first, so two deliveries at once cannot both enter it.
+		$res = $this->db->query("UPDATE ".$p."onboarding_gb_bank SET fk_bank_refund = -1 WHERE rowid = ".((int) $row->rowid)." AND (fk_bank_refund IS NULL OR fk_bank_refund = 0)");
+		if (!$res || $this->db->affected_rows($res) < 1) {
+			return 'bank: refund already entered';
+		}
+		$amount = -abs((float) $row->amount);
+		$hint = isset($t['last_name']) ? trim((string) $t['last_name']) : '';
+		$line = $this->reuse((int) $acc->id, $amount, $info['when'], $hint);
+		$reused = $line > 0;
+		if (!$line) {
+			$line = $this->enter($kind, $amount, $info['when'], dol_trunc('Refund: '.$label, 200, 'right', 'UTF-8', 1), $txid);
+		}
+		if (!$line) {
+			$this->db->query("UPDATE ".$p."onboarding_gb_bank SET fk_bank_refund = NULL WHERE rowid = ".((int) $row->rowid));
+			return 'bank: refund failed: '.$this->error;
+		}
+		$this->db->query("UPDATE ".$p."onboarding_gb_bank SET fk_bank_refund = ".((int) $line).", refunded_at = '".$this->db->idate($info['when'])."' WHERE rowid = ".((int) $row->rowid));
+		if ($kind == 'dues' || $kind == 'tab') {
+			$this->svc->alert('gb_refund_'.$txid, 'Givebutter refund: '.$label, "Givebutter refunded this payment, and the refund is now on the Givebutter bank account:\n\n".$label.', '.price(abs($amount)).' on '.dol_print_date($info['when'], 'day').' (Givebutter transaction '.$txid.").\n\n".($kind == 'dues' ? "The member's subscription was not changed: decide whether their membership should end earlier." : "The member's tab was not changed: take the top-up off their tab if it is still there."));
+		}
+		return 'bank: refund '.($reused ? 'matched entry '.$line : 'entered '.$line);
+	}
+
+	/**
 	 * An entry on the account with this amount a few days either side that no
 	 * Givebutter transaction has claimed and that is not a transfer or an opening
 	 * balance: typed in, uploaded, or from the dues import.
@@ -257,7 +361,7 @@ class OnboardingGbBank
 		$sql = "SELECT b.rowid FROM ".$p."bank AS b WHERE b.fk_account = ".((int) $accountId)." AND ABS(b.amount - ".price2num((float) $amount).") < 0.005";
 		$sql .= " AND b.dateo >= '".date('Y-m-d', $when - self::REUSE_DAYS * 86400)."' AND b.dateo <= '".date('Y-m-d', $when + self::REUSE_DAYS * 86400)."'";
 		$sql .= " AND (b.fk_type IS NULL OR b.fk_type <> 'SOLD')";
-		$sql .= " AND NOT EXISTS (SELECT 1 FROM ".$p."onboarding_gb_bank AS g WHERE g.fk_bank = b.rowid OR g.fk_bank_fee = b.rowid)";
+		$sql .= " AND NOT EXISTS (SELECT 1 FROM ".$p."onboarding_gb_bank AS g WHERE g.fk_bank = b.rowid OR g.fk_bank_fee = b.rowid OR g.fk_bank_refund = b.rowid)";
 		$sql .= " AND NOT EXISTS (SELECT 1 FROM ".$p."bank_url AS u WHERE u.fk_bank = b.rowid AND u.type = 'banktransfert')";
 		if ($exclude) {
 			$sql .= " AND b.rowid NOT IN (".implode(',', array_map('intval', $exclude)).")";
@@ -389,7 +493,7 @@ class OnboardingGbBank
 				return array('summary' => 'Givebutter could not be read (page '.($page + 1).').', 'rows' => $rows);
 			}
 			foreach ((isset($json['data']) && is_array($json['data']) ? $json['data'] : array()) as $t) {
-				if (isset($t['id']) && (!isset($t['status']) || $t['status'] === 'succeeded') && self::when($t) >= $from) {
+				if (isset($t['id']) && (!isset($t['status']) || $t['status'] === 'succeeded' || self::refundOf($t) !== null) && self::when($t) >= $from) {
 					$all[(string) $t['id']] = $t;
 				}
 			}
@@ -425,6 +529,11 @@ class OnboardingGbBank
 			} else {
 				$row['what'] = $this->record($t, $kind, $before);
 				$counts[strpos($row['what'], 'matched') !== false ? 'matched' : (strpos($row['what'], 'entered ') !== false ? 'entered' : 'other')]++;
+			}
+			// A refund since: its own entry, entered only for payments from the day on.
+			$refund = self::refundOf($t);
+			if ($refund !== null && !$before) {
+				$row['what'] .= $dry ? '; refunded '.dol_print_date($refund['when'], 'day').': the refund would be entered too' : '; '.$this->refund($t, $kind, $refund);
 			}
 			$rows[] = $row;
 		}
