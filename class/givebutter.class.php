@@ -16,6 +16,8 @@ class OnboardingGivebutter
 	public $db;
 	/** @var OnboardingService */
 	public $svc;
+	/** @var OnboardingGbBank|null */
+	private $bank = null;
 
 	/**
 	 * @param OnboardingService $svc The shared service
@@ -112,6 +114,41 @@ class OnboardingGivebutter
 	}
 
 	/**
+	 * @return OnboardingGbBank Givebutter money on the Givebutter bank account
+	 */
+	public function bank()
+	{
+		if ($this->bank === null) {
+			dol_include_once('/onboarding/class/gbbank.class.php');
+			$this->bank = new OnboardingGbBank($this->db, $this->svc);
+		}
+		return $this->bank;
+	}
+
+	/**
+	 * What a transaction pays for, by its campaign: training, tab (top-up),
+	 * dues (the membership campaign, or any campaign when none is set) or
+	 * donation (anything else).
+	 *
+	 * @param array $t TransactionResource
+	 * @return string Kind
+	 */
+	public function kindOf($t)
+	{
+		$campaign = isset($t['campaign_code']) ? (string) $t['campaign_code'] : '';
+		dol_include_once('/onboarding/class/training.class.php');
+		if (OnboardingTraining::isTrainingCampaign($campaign)) {
+			return 'training';
+		}
+		dol_include_once('/onboarding/class/tab.class.php');
+		if (OnboardingTab::isTabCampaign($campaign)) {
+			return 'tab';
+		}
+		$want = getDolGlobalString('ONBOARDING_GB_CAMPAIGN_CODE');
+		return ($want !== '' && strcasecmp($campaign, $want) != 0) ? 'donation' : 'dues';
+	}
+
+	/**
 	 * Find who a Givebutter record belongs to.
 	 *
 	 * @param string $contactId Givebutter contact id
@@ -201,21 +238,22 @@ class OnboardingGivebutter
 			return 'ignored: status '.$t['status'];
 		}
 		$campaign = isset($t['campaign_code']) ? (string) $t['campaign_code'] : '';
+		// The money itself, on the Givebutter bank account, whoever paid.
+		$kind = $this->kindOf($t);
+		$bank = $this->bank()->record($t, $kind);
+		$bank = $bank !== '' ? ' ('.$bank.')' : '';
 		// Training fees have their own campaign and their own bookkeeping.
-		dol_include_once('/onboarding/class/training.class.php');
-		if (OnboardingTraining::isTrainingCampaign($campaign)) {
+		if ($kind == 'training') {
 			$training = new OnboardingTraining($this->db, $this->svc);
-			return $training->process($t);
+			return $training->process($t).$bank;
 		}
 		// Member tab top-ups too.
-		dol_include_once('/onboarding/class/tab.class.php');
-		if (OnboardingTab::isTabCampaign($campaign)) {
+		if ($kind == 'tab') {
 			$tab = new OnboardingTab($this->db, $this->svc);
-			return $tab->topup($t);
+			return $tab->topup($t).$bank;
 		}
-		$want = getDolGlobalString('ONBOARDING_GB_CAMPAIGN_CODE');
-		if ($want !== '' && strcasecmp($campaign, $want) != 0) {
-			return 'ignored: campaign '.$campaign;
+		if ($kind != 'dues') {
+			return 'ignored: campaign '.$campaign.$bank;
 		}
 
 		$planId = isset($t['plan_id']) ? (string) $t['plan_id'] : '';
@@ -360,6 +398,8 @@ class OnboardingGivebutter
 				$user = $saved;
 				return $this->unclaim($pay, $app, 'Dolibarr refused the subscription: '.$adh->error);
 			}
+			// The payment's entry on the Givebutter bank account, written when it arrived.
+			$this->bank()->linkDues((string) $pay->gb_transaction_id);
 		} else {
 			$this->extendToAnniversary((int) $adh->id, $when, $months);
 		}

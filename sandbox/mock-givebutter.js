@@ -75,9 +75,12 @@ function charge(plan, campaign = CAMPAIGN) {
     amount: Number(plan.amount),
     donated: Number(plan.amount),
     fee: Number(plan.fee || 0),
+    fee_covered: Number(plan.fee_covered || 0),
+    // What reaches the Givebutter wallet: the amount, less a fee the payer did not cover.
+    payout: Math.round((Number(plan.amount) - (Number(plan.fee_covered || 0) >= Number(plan.fee || 0) ? 0 : Number(plan.fee || 0))) * 100) / 100,
     custom_fields: plan.custom_fields || [],
     currency: 'USD',
-    transacted_at: iso(),
+    transacted_at: plan.days_ago ? new Date(Date.now() - Number(plan.days_ago) * 86400000).toISOString() : iso(),
     created_at: iso(),
     updated_at: iso(),
   };
@@ -85,7 +88,7 @@ function charge(plan, campaign = CAMPAIGN) {
   return t;
 }
 
-async function pay({ email, first_name, last_name, amount, frequency, campaign, silent, custom_fields, fee }) {
+async function pay({ email, first_name, last_name, amount, frequency, campaign, silent, custom_fields, fee, fee_covered, days_ago }) {
   const plan = {
     id: `plan_${++seq}`,
     contact_id: `contact_${++seq}`,
@@ -101,6 +104,8 @@ async function pay({ email, first_name, last_name, amount, frequency, campaign, 
     canceled_at: null,
     custom_fields: Array.isArray(custom_fields) ? custom_fields : [],
     fee: Number(fee || 0),
+    fee_covered: Number(fee_covered || 0),
+    days_ago: Number(days_ago || 0),
   };
   if (plan.recurring) plans.set(plan.id, plan);
   const transaction = charge(plan, campaign);
