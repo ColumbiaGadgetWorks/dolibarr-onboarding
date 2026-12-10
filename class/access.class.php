@@ -18,9 +18,8 @@ dol_include_once('/onboarding/class/provisioner/provisioner.class.php');
  *
  * Phase 2 adds the authentik provisioner (class/provisioner/authentik.class.php)
  * and the Access tab on member cards, where an administrator grants, pauses,
- * removes and checks by hand. Requests (members asking, approvers deciding) and
- * the nightly check come in later phases; the request table is created now so
- * the schema is complete.
+ * removes and checks by hand. Members asking and approvers deciding are in
+ * class/accessrequest.class.php; the nightly check in class/accessreconcile.class.php.
  */
 class OnboardingAccess
 {
@@ -40,7 +39,7 @@ class OnboardingAccess
 	const REFUSED_GROUPS = array('cgw-admin', 'cgw-board');
 	/** invited: the person had no account and was sent an invitation that gives the access when they sign up. */
 	const GRANT_STATUSES = array('active', 'invited', 'warned', 'paused', 'revoked', 'error');
-	const LOG_ACTIONS = array('request', 'approve', 'reject', 'grant', 'invite', 'warn', 'pause', 'resume', 'revoke', 'drift', 'error', 'service');
+	const LOG_ACTIONS = array('request', 'approve', 'reject', 'cancel', 'grant', 'invite', 'warn', 'pause', 'resume', 'revoke', 'drift', 'error', 'service');
 
 	/** @var DoliDB */
 	public $db;

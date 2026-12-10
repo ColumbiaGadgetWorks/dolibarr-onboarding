@@ -203,7 +203,8 @@ $sections = array(
 		'ONBOARDING_BANKDATA_YEARS' => array('Delete bank transactions read from the banks after (years)', 'text', 'Default 7. Statement lines and bank feed transactions, and uploaded statement files, older than this are deleted by the daily job. The Dolibarr bank entries (the books) stay. 0 keeps them.'),
 	),
 	'Access requests' => array(
-		'ONBOARDING_ACCESS' => array('Access requests (on or off)', 'text', 'Default off. Not ready for members yet: on shows Members, Access services (the catalogue of services, such as authentik groups, and the log), the Access tab on member cards (grant, pause, remove and check by hand, administrators only), the GitHub username and Tailscale login fields on member cards, and the Keys Dolibarr holds table with its rotation reminders. Nothing is given to or taken from anyone automatically.'),
+		'ONBOARDING_ACCESS' => array('Access requests (on or off)', 'text', 'Default off. On shows Members, Access services (the catalogue of services, such as authentik groups, and the log), the Access tab on member cards (grant, pause, remove and check by hand, administrators only), the GitHub username and Tailscale login fields on member cards, and the Keys Dolibarr holds table with its rotation reminders. With it on, members can also ask for services on the request page (public/access.php), approvers decide on Discord, by email or on Members, Access requests, and the nightly check runs (a dry run until the next setting is on).'),
+		'ONBOARDING_ACCESS_LIVE' => array('Nightly access check acts (on or off)', 'text', 'Default off: a dry run, which changes nothing and emails the security owners what it would do (warn and pause lapsed members, resume renewed ones, give the automatic and role services). Turn it on once those emails look right for a couple of weeks. It still stops by itself if too many would be paused at once.'),
 		'ONBOARDING_AUTHENTIK_URL' => array('authentik address', 'text', 'For example https://auth.comogadget.casa (https only). Used for access services with an authentik target, only while access requests are on.'),
 		'ONBOARDING_AUTHENTIK_TOKEN' => array('authentik token', 'secret', 'The API token of the service account svc-dolibarr-access (authentik admin, Directory, Tokens and App passwords). Its role in authentik may only view users, groups and flows, add and view invitations, and add or remove members of the groups below; it cannot change or turn off accounts. Check it with Check the authentik connection, under Keys Dolibarr holds.'),
 		'ONBOARDING_AUTHENTIK_GROUPS' => array('authentik groups Dolibarr may change', 'text', 'Comma separated. Default '.str_replace(',', ', ', OnboardingProvisionerAuthentik::DEFAULT_GROUPS).'. '.implode(' and ', OnboardingAccess::REFUSED_GROUPS).' are never changed, whatever this says. Keep it the same as the groups svc-dolibarr-access\'s role allows in authentik.'),
@@ -234,7 +235,7 @@ if ($action == 'save') {
 			// Many-line boxes are taken as typed: the "nohtml" filter squeezes runs of
 			// spaces, which breaks the home page layout's indentation. Admins only.
 			$value = $def[1] == 'area' ? str_replace("\r\n", "\n", (string) GETPOST($name, 'none')) : trim(GETPOST($name, 'alphanohtml'));
-			if ($name == 'ONBOARDING_ACCESS') {
+			if ($name == 'ONBOARDING_ACCESS' || $name == 'ONBOARDING_ACCESS_LIVE') {
 				// Stored as 1 or 0: menus and member fields test it with getDolGlobalInt.
 				$value = in_array(strtolower($value), array('1', 'on', 'yes', 'true'), true) ? '1' : '0';
 			}
@@ -597,7 +598,7 @@ foreach ($sections as $title => $fields) {
 	print '<tr class="liste_titre"><td>'.dol_escape_htmltag($title).'</td><td class="right"><button type="submit" name="section" value="'.$n.'" class="button button-save smallpaddingimp">'.$langs->trans('Save').'</button></td></tr>';
 	foreach ($fields as $name => $def) {
 		$value = getDolGlobalString($name);
-		if ($name == 'ONBOARDING_ACCESS') {
+		if ($name == 'ONBOARDING_ACCESS' || $name == 'ONBOARDING_ACCESS_LIVE') {
 			$value = getDolGlobalInt($name) ? 'on' : 'off';
 		}
 		print '<tr class="oddeven"><td class="titlefield tdtop">'.dol_escape_htmltag($def[0]).'</td><td>';

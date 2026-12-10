@@ -266,6 +266,15 @@ if (in_array($action, array('tabcode', 'tabverify', 'tabstate', 'tabbuy', 'tabun
 	onboarding_reply($tab->forget($token, isset($in['device']) ? (int) $in['device'] : 0));
 }
 
+if ($action == 'accesslink') {
+	// A member asks for their access request link (class/accessrequest.class.php), from a
+	// form on the website. Turnstile is the Worker's; the limits per email and address are
+	// here. The answer is the same whether or not the email is on a member card.
+	dol_include_once('/onboarding/class/accessrequest.class.php');
+	$ar = new OnboardingAccessRequest($db, $svc);
+	onboarding_reply($ar->sendLink(isset($in['email']) ? (string) $in['email'] : '', isset($in['ip']) ? (string) $in['ip'] : ''));
+}
+
 if ($action == 'discorddecide') {
 	// A button pressed in the Discord approvals channel (class/discord.class.php). The
 	// Worker checked Discord's signature, so the user id is who really pressed it; the
