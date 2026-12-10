@@ -151,17 +151,17 @@ try {
   assert.equal(r.fk_bank_refund, null);
   assert.equal(r.note, 'partial refund: told a person');
 
-  step('the daily Givebutter reconciling: payments, the refund, a payout and typed-in interest ticked off');
+  step('the daily Givebutter reconciling: payments, the refund and typed-in interest ticked off; a payout into the wallet is not a line');
+  // Givebutter's payouts move each payment into the wallet, inside the account: never a statement line.
   await control('payout', { amount: 87.65 });
-  const transfer = Number(last(tick(['gbbank', 'typed', REF, '0', '-87.65', 'Transfer to Central (payout)'])));
   const interest = Number(last(tick(['gbbank', 'typed', REF, '0', '0.37', 'Givebutter wallet interest'])));
   const fed = last(tick(['gbbank', 'feed', REF]));
   console.log(fed);
-  assert.match(fed, /^Givebutter: \d+ transactions and [1-9]\d* payouts read, [1-9]\d* entries reconciled/);
+  assert.match(fed, /^Givebutter: [1-9]\d* payments and refunds read, [1-9]\d* entries reconciled$/);
   const after = json('reconcile', 'lines', String(accountId));
   const ticked = (id) => Number(after.find((l) => Number(l.rowid) === Number(id)).rappro) === 1;
   const b = tx(back.transaction.id);
-  for (const [what, id] of [['refunded payment', b.fk_bank], ['its fee', b.fk_bank_fee], ['the refund', b.fk_bank_refund], ['the payout', transfer], ['the interest', interest]]) {
+  for (const [what, id] of [['refunded payment', b.fk_bank], ['its fee', b.fk_bank_fee], ['the refund', b.fk_bank_refund], ['the interest', interest]]) {
     assert.ok(ticked(id), `${what} (entry ${id}) reconciled`);
   }
   console.log('\nGivebutter bank entries: all checks passed');

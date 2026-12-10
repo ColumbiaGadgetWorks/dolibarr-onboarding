@@ -1637,10 +1637,9 @@ ACCTVERIFY => 4900 Other income (account checks)
 	}
 
 	/**
-	 * Givebutter's own transactions and payouts as the statement, read from the
-	 * oldest unreconciled Givebutter entry (a few days before), and reconcile:
-	 * each payment at its full amount with Givebutter's fee, each refund, and
-	 * each payout to the bank (its fee, if any, on its own line). Wallet
+	 * Givebutter's own transactions as the statement, read from the oldest
+	 * unreconciled Givebutter entry (a few days before), and reconcile: each
+	 * payment at its full amount with Givebutter's fee, and each refund. Wallet
 	 * interest is not in Givebutter's API: an entry typed in with "interest"
 	 * in its label is reconciled with them.
 	 *
@@ -1657,6 +1656,11 @@ ACCTVERIFY => 4900 Other income (account checks)
 			return 'Givebutter reconciling: Givebutter is not connected';
 		}
 		$p = $this->db->prefix();
+		// Givebutter's payouts are not read: each one moves a payment into the Givebutter
+		// wallet, inside this account. Money reaches the bank as a transfer from the
+		// wallet, which the bank's statement enters and transfers() ticks off here.
+		// 0.38.0 read them as money leaving: those lines, still open, are dropped.
+		$this->db->query("DELETE FROM ".$p."onboarding_stmt WHERE fk_account = ".$acc." AND status = 'open' AND ref LIKE 'payout-%' AND fk_file IN (SELECT rowid FROM ".$p."onboarding_stmt_file WHERE fk_account = ".$acc." AND source = 'api')");
 		$res = $this->db->query("SELECT MIN(dateo) AS d FROM ".$p."bank WHERE fk_account = ".$acc." AND rappro = 0");
 		$o = $res ? $this->db->fetch_object($res) : null;
 		if (!$o || !$o->d) {
@@ -1695,38 +1699,6 @@ ACCTVERIFY => 4900 Other income (account checks)
 		if ($url !== '') {
 			return 'Givebutter reconciling failed: more than 100 pages of transactions';
 		}
-		$payouts = 0;
-		$url = '/payouts';
-		for ($page = 0; $page < 100 && $url; $page++) {
-			$json = $gb->gbGet($url);
-			if ($json === null) {
-				return 'Givebutter reconciling failed: the payouts could not be read';
-			}
-			$older = false;
-			foreach ((isset($json['data']) && is_array($json['data']) ? $json['data'] : array()) as $po) {
-				$st = strtolower(isset($po['status']) ? (string) $po['status'] : '');
-				$day = !empty($po['paid_at']) ? (string) $po['paid_at'] : (!empty($po['created_at']) ? (string) $po['created_at'] : '');
-				$when = $day !== '' ? strtotime($day) : 0;
-				if (!$when || in_array($st, array('failed', 'canceled', 'cancelled', 'reversed'), true)) {
-					continue;
-				}
-				if ($when < $from) {
-					$older = true;
-					continue;
-				}
-				$gross = isset($po['amount']) && is_numeric($po['amount']) ? round((float) $po['amount'], 2) : 0.0;
-				$sent = isset($po['payout']) && is_numeric($po['payout']) ? round((float) $po['payout'], 2) : $gross;
-				if ($sent <= 0) {
-					continue;
-				}
-				// What reached the bank leaves the wallet as a transfer; a payout fee is its own line.
-				$feeOut = $gross > $sent ? round($sent - $gross, 2) : 0.0;
-				$rows[] = array('date' => date('Y-m-d', $when), 'amount' => -$sent, 'fee' => $feeOut, 'alts' => array(), 'label' => dol_trunc('Givebutter payout to the bank'.(!empty($po['id']) ? ' '.$po['id'] : ''), 250, 'right', 'UTF-8', 1), 'ref' => 'payout-'.(isset($po['id']) ? (string) $po['id'] : date('Ymd', $when)), 'balance' => null);
-				$payouts++;
-			}
-			// Newest first: once a page reaches back past the start, later pages are older still.
-			$url = !$older && !empty($json['links']['next']) ? $json['links']['next'] : '';
-		}
 		$this->store($acc, $rows, array('source' => 'api', 'original' => 'Givebutter, read automatically', 'filename' => '', 'who' => 'Givebutter connection'));
 		$done = $this->match($acc, $user);
 		// Wallet interest: only on Givebutter's monthly statement, typed in by hand.
@@ -1739,7 +1711,7 @@ ACCTVERIFY => 4900 Other income (account checks)
 			$done += $this->reconcileLine($id, $day, $user) ? 1 : 0;
 		}
 		$left = $this->openCount($acc);
-		return 'Givebutter: '.(count($rows) - $payouts).' transactions and '.$payouts.' payouts read, '.$done.' entries reconciled'.($left ? ', '.$left.' to check' : '');
+		return 'Givebutter: '.count($rows).' payments and refunds read, '.$done.' entries reconciled'.($left ? ', '.$left.' to check' : '');
 	}
 
 	/**

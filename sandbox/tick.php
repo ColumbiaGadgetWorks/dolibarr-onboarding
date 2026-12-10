@@ -136,7 +136,7 @@ if ($job == 'daily') {
 } elseif ($job == 'gbbank') {
 	// Givebutter bank entries: gbbank account REF | entries REF | tx TXID | catchup DAYS_AGO [dry]
 	//                          | typed REF DAYS_AGO AMOUNT LABEL (an entry somebody typed in) | balance REF
-	//                          | feed REF (the daily reconciling from Givebutter's transactions and payouts)
+	//                          | feed REF (the daily reconciling from Givebutter's transactions)
 	require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
 	$what = isset($argv[2]) ? $argv[2] : '';
 	$acc = new Account($db);
