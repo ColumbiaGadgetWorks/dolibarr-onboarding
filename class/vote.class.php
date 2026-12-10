@@ -35,6 +35,8 @@ class OnboardingVote
 {
 	const DEFAULT_SEATS = 'President,Vice President,Secretary,Treasurer';
 	const STATUS_LABELS = array('draft' => 'Being set up', 'noticed' => 'Notice sent', 'open' => 'Voting open', 'closed' => 'Closed');
+	/** Seconds before a vote email whose send did not finish is tried again. */
+	const RETRY_AFTER = 900;
 
 	/** @var DoliDB */
 	public $db;
@@ -1295,7 +1297,12 @@ class OnboardingVote
 	{
 		$p = $this->db->prefix();
 		$rows = array();
-		$res = $this->db->query("SELECT * FROM ".$p."onboarding_vote_mail WHERE sent_at IS NULL AND tries < 3 ORDER BY rowid ASC LIMIT ".((int) $limit));
+		// A row another run claimed recently may still be going out: tried_at tells
+		// a send in progress from one that failed, which waits RETRY_AFTER seconds.
+		$now = OnboardingService::now();
+		$stale = $this->db->idate($now - self::RETRY_AFTER);
+		$res = $this->db->query("SELECT * FROM ".$p."onboarding_vote_mail WHERE sent_at IS NULL AND tries < 3"
+			." AND (tries = 0 OR tried_at IS NULL OR tried_at < '".$stale."') ORDER BY rowid ASC LIMIT ".((int) $limit));
 		while ($res && ($o = $this->db->fetch_object($res))) {
 			$rows[] = $o;
 		}
@@ -1310,7 +1317,7 @@ class OnboardingVote
 				continue;
 			}
 			// Claim the row first so two runs at once do not both send it.
-			$r = $this->db->query("UPDATE ".$p."onboarding_vote_mail SET tries = tries + 1 WHERE rowid = ".((int) $row->rowid)." AND tries = ".((int) $row->tries));
+			$r = $this->db->query("UPDATE ".$p."onboarding_vote_mail SET tries = tries + 1, tried_at = '".$this->db->idate($now)."' WHERE rowid = ".((int) $row->rowid)." AND tries = ".((int) $row->tries));
 			if (!$r || $this->db->affected_rows($r) < 1) {
 				continue;
 			}

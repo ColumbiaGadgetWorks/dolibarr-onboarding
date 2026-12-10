@@ -8,5 +8,6 @@ CREATE TABLE llx_onboarding_vote_mail(
 	fk_adherent integer NOT NULL,
 	email varchar(255) NOT NULL,
 	sent_at datetime,
+	tried_at datetime,
 	tries integer DEFAULT 0 NOT NULL
 ) ENGINE=innodb;
