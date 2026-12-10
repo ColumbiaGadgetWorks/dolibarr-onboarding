@@ -45,6 +45,7 @@ class OnboardingMigrations
 		array('0.31.0', 'onboarding_purchase', 'fk_task', 'integer'),
 		array('0.38.0', 'onboarding_gb_bank', 'fk_bank_refund', 'integer'),
 		array('0.38.0', 'onboarding_gb_bank', 'refunded_at', 'datetime'),
+		array('0.38.1', 'onboarding_vote_mail', 'tried_at', 'datetime'),
 	);
 
 	/**

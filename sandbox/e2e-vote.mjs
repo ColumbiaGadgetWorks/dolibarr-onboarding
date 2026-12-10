@@ -128,6 +128,13 @@ await page(panelS); // sends the queued notices
 assert.equal(await count(people.v1.email, 'Notice:'), 1);
 assert.equal(await count(NEW, 'Notice:'), 0, 'a member for 25 days at the meeting: no notice');
 assert.equal(await count(X, 'Notice:'), 0, 'not a full member: no notice');
+// A notice another page load has claimed but not finished sending is not sent
+// again (it was, now and then, when both presses' page loads sent the queue).
+const v1Notice = `fk_vote = ${id} AND kind = 'notice' AND email = '${people.v1.email}'`;
+sql(`UPDATE llx_onboarding_vote_mail SET sent_at = NULL, tries = 1, tried_at = NOW() WHERE ${v1Notice}`);
+await page(panelS);
+assert.equal(await count(people.v1.email, 'Notice:'), 1, 'a send in progress is not repeated');
+sql(`UPDATE llx_onboarding_vote_mail SET sent_at = NOW() WHERE ${v1Notice}`);
 const notice = await text(people.v1.email, 'Notice:');
 assert.match(notice, /Do you approve the dues change\?[\s\S]*Needs a\s+majority/);
 assert.match(notice, /member number ends in 43/);
