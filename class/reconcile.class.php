@@ -691,15 +691,17 @@ ACCTVERIFY => 4900 Other income (account checks)
 			$beginDate = date('Y-m-d', strtotime($from.' 12:00:00') - 86400);
 		}
 		$fileId = 0;
+		$reread = false;
 		if ($file['source'] == 'upload') {
 			// The same export uploaded again: one record of it.
-			$res = $this->db->query("SELECT rowid FROM ".$p."onboarding_stmt_file WHERE fk_account = ".((int) $accountId)." AND source = 'upload' AND original = '".$this->db->escape(dol_trunc($file['original'], 250, 'right', 'UTF-8', 1))."' AND date_from ".($from ? "= '".$from."'" : 'IS NULL')." AND date_to ".($to ? "= '".$to."'" : 'IS NULL')." AND nrows = ".count($rows));
+			$res = $this->db->query("SELECT rowid FROM ".$p."onboarding_stmt_file WHERE fk_account = ".((int) $accountId)." AND source = 'upload' AND original = '".$this->db->escape(dol_trunc($file['original'], 250, 'right', 'UTF-8', 1))."' AND date_from ".($from ? "= '".$from."'" : 'IS NULL')." AND date_to ".($to ? "= '".$to."'" : 'IS NULL'));
 			$o = $res ? $this->db->fetch_object($res) : null;
 			if ($o) {
 				// Read again: its unmatched lines are read afresh, so a better reading replaces them.
 				$fileId = (int) $o->rowid;
+				$reread = true;
 				$this->db->query("DELETE FROM ".$p."onboarding_stmt WHERE fk_file = ".$fileId." AND status = 'open'");
-				$this->db->query("UPDATE ".$p."onboarding_stmt_file SET datec = '".$this->db->idate(OnboardingService::now())."', begin_balance = ".($begin !== null ? price2num($begin) : 'NULL').", begin_date = ".($beginDate ? "'".$beginDate."'" : 'NULL').", end_balance = ".($end !== null ? price2num($end) : 'NULL').", end_date = ".($endDate ? "'".$endDate."'" : 'NULL')." WHERE rowid = ".$fileId);
+				$this->db->query("UPDATE ".$p."onboarding_stmt_file SET datec = '".$this->db->idate(OnboardingService::now())."', nrows = ".count($rows).", begin_balance = ".($begin !== null ? price2num($begin) : 'NULL').", begin_date = ".($beginDate ? "'".$beginDate."'" : 'NULL').", end_balance = ".($end !== null ? price2num($end) : 'NULL').", end_date = ".($endDate ? "'".$endDate."'" : 'NULL')." WHERE rowid = ".$fileId);
 			}
 		}
 		if (in_array($file['source'], array('api', 'plaid', 'venmo'), true)) {
@@ -718,12 +720,14 @@ ACCTVERIFY => 4900 Other income (account checks)
 		}
 		$seen = array();
 		$taken = array();
+		$read = array();
 		foreach ($rows as $r) {
 			// The id as the file wrote it (quotes and all), so a statement stored before
 			// cleanRef() existed, uploaded again, is still recognised line by line.
 			$key = $accountId.'|'.$r['date'].'|'.number_format($r['amount'], 2, '.', '').'|'.(isset($r['hashref']) ? $r['hashref'] : $r['ref']).'|'.$r['label'];
 			$seen[$key] = isset($seen[$key]) ? $seen[$key] + 1 : 1;
 			$hash = sha1($key.'|'.$seen[$key]);
+			array_push($read, $hash, sha1($key.'|'.$seen[$key].'|fee'), sha1($key.'|'.$seen[$key].'|email'), sha1($key.'|'.$seen[$key].'|emailfee'));
 			// Already read from Venmo's emails (same Venmo id and amount; a transfer to the bank,
 			// which Venmo's email gives another id, by amount and date): only a fee is new.
 			$known = $file['source'] != 'venmo' && $r['ref'] !== '' ? $this->fromVenmoEmail($accountId, $r['ref'], $r['amount']) : 0;
@@ -739,12 +743,28 @@ ACCTVERIFY => 4900 Other income (account checks)
 				if (abs($diff) >= 0.005) {
 					$this->insertRow($accountId, $fileId, $r['date'], $diff, null, ($had === null ? 'Fee: ' : 'Fee: difference from the worked-out fee - ').$r['label'], $r['ref'], 'fee', $known, sha1($key.'|'.$seen[$key].'|fee'));
 				}
+				// Kept on this statement as well, set aside (nothing is entered twice), so its
+				// money in and out are the whole statement's: the fee the emails' line carries
+				// (less what this statement added to it) with it.
+				$res = $this->db->query("SELECT fk_bank FROM ".$p."onboarding_stmt WHERE rowid = ".((int) $known));
+				$kb = ($o = ($res ? $this->db->fetch_object($res) : null)) && $o->fk_bank ? (int) $o->fk_bank : 0;
+				$aside = $this->insertRow($accountId, $fileId, $r['date'], $r['amount'], null, $r['label'], $r['ref'], 'main', 0, sha1($key.'|'.$seen[$key].'|email'));
+				$theirs = $this->feeOf($known, $fileId);
+				$asideFee = $aside && $theirs !== null && abs($theirs) >= 0.005 ? $this->insertRow($accountId, $fileId, $r['date'], $theirs, null, 'Fee: '.$r['label'], $r['ref'], 'fee', $aside, sha1($key.'|'.$seen[$key].'|emailfee')) : 0;
+				foreach (array_filter(array($aside, $asideFee)) as $id) {
+					$this->db->query("UPDATE ".$p."onboarding_stmt SET status = 'ignored', note = 'email', fk_bank = ".($kb ? $kb : 'NULL')." WHERE rowid = ".((int) $id));
+				}
 				continue;
 			}
 			$main = $this->insertRow($accountId, $fileId, $r['date'], $r['amount'], $r['alts'] ? $r['alts'][0] : null, $r['label'], $r['ref'], 'main', 0, $hash);
 			if ($main && $r['fee'] != 0.0) {
 				$this->insertRow($accountId, $fileId, $r['date'], $r['fee'], null, 'Fee: '.$r['label'], $r['ref'], 'fee', $main, sha1($key.'|'.$seen[$key].'|fee'));
 			}
+		}
+		if ($reread && $read) {
+			// Lines an earlier reading had and this one leaves out (a payment made with a card,
+			// which never touched the balance) go; entries made from them stay, for a person.
+			$this->db->query("DELETE FROM ".$p."onboarding_stmt WHERE fk_file = ".$fileId." AND status <> 'added' AND hash NOT IN ('".implode("', '", array_map(array($this->db, 'escape'), $read))."')");
 		}
 		return $fileId;
 	}
@@ -791,11 +811,12 @@ ACCTVERIFY => 4900 Other income (account checks)
 
 	/**
 	 * @param int $lineId A main statement line
+	 * @param int $exceptFile Leave out the fee lines of this statement file (0: none left out)
 	 * @return float|null The fee lines kept for it, added up; null when there are none
 	 */
-	private function feeOf($lineId)
+	private function feeOf($lineId, $exceptFile = 0)
 	{
-		$res = $this->db->query("SELECT COUNT(*) AS n, SUM(amount) AS total FROM ".$this->db->prefix()."onboarding_stmt WHERE fk_pair = ".((int) $lineId)." AND kind = 'fee'");
+		$res = $this->db->query("SELECT COUNT(*) AS n, SUM(amount) AS total FROM ".$this->db->prefix()."onboarding_stmt WHERE fk_pair = ".((int) $lineId)." AND kind = 'fee'".($exceptFile ? " AND fk_file <> ".((int) $exceptFile) : ''));
 		$o = $res ? $this->db->fetch_object($res) : null;
 		return $o && (int) $o->n > 0 ? round((float) $o->total, 2) : null;
 	}
@@ -1545,7 +1566,7 @@ ACCTVERIFY => 4900 Other income (account checks)
 		$p = $this->db->prefix();
 		$b = substr((string) $f->begin_date, 0, 10);
 		$e = substr((string) $f->end_date, 0, 10);
-		$res = $this->db->query("SELECT SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) AS i, SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END) AS o FROM ".$p."onboarding_stmt WHERE fk_file = ".((int) $f->rowid)." AND (note IS NULL OR note <> 'duplicate')");
+		$res = $this->db->query("SELECT SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) AS i, SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END) AS o FROM ".$p."onboarding_stmt WHERE fk_file = ".((int) $f->rowid));
 		$s = $res ? $this->db->fetch_object($res) : null;
 		$res = $this->db->query("SELECT SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END) AS i, SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END) AS o FROM ".$p."bank WHERE fk_account = ".((int) $f->fk_account)." AND dateo > '".$b." 23:59:59' AND dateo <= '".$e." 23:59:59'");
 		$d = $res ? $this->db->fetch_object($res) : null;

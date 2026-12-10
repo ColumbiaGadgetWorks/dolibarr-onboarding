@@ -157,6 +157,25 @@ try {
   assert.match((await send({ payments: [{ id: id(12), date: day(-2), kind: 'in', amount: 1, name: 'Pat Example', note: '\u{1F4B8} to Columbia Gadget Works' }] })).result, /1 new payments/);
   assert.deepEqual(sql(`SELECT status FROM llx_onboarding_stmt WHERE fk_account = ${Number(vmo)} AND ref = '${id(12)}' ORDER BY kind`).split('\n'), ['added', 'added'], 'it and its fee are entered, not set aside as copies of the earlier $1');
 
+  step("a statement line already read from the emails stays on the statement, set aside, so its totals are whole");
+  const row12 = `"""${id(12)}""",${us(day(-2))},19:00:00,Payment,Complete,\u{1F4B8} to Columbia Gadget Works,Pat Example,Columbia Gadget Works,+ $1.00,0,0,$0.89,$0.11,0,FALSE,(None),Venmo balance,0,0,0,Venmo,0,(None)`;
+  assert.match(tick(['reconcile', 'upload', vmo, 'venmo-dec.csv'], [HDR, row12, ',,,,,,,,,,,,,,,,,$4.00,$4.89,$0.11,,$0.22,'].join('\n')), /1 transactions read/);
+  const decFile = sql(`SELECT rowid FROM llx_onboarding_stmt_file WHERE fk_account = ${Number(vmo)} AND original = 'venmo-dec.csv'`);
+  assert.equal(sql(`SELECT GROUP_CONCAT(CONCAT(kind, ' ', status, ' ', note) ORDER BY kind) FROM llx_onboarding_stmt WHERE fk_file = ${decFile}`), 'fee ignored email,main ignored email');
+  assert.equal(sql(`SELECT ROUND(SUM(amount), 2) FROM llx_onboarding_stmt WHERE fk_file = ${decFile}`), '0.89', 'the payment and the fee the emails worked out');
+  assert.equal(open(vmo).filter((a) => a === 1 || a === -0.11).length, 0, 'nothing entered twice');
+
+  step('a statement read again leaves out the lines its new reading no longer has');
+  const sale = line(vmo, -6, 7, 'Tool sale typed by hand');
+  const row13 = `"""${id(13)}""",${us(day(-6))},21:00:00,Payment,Complete,Tool sale,Alex Buyer,Columbia Gadget Works,+ $7.00,0,0,$7.00,0,0,FALSE,(None),Venmo balance,0,0,0,Venmo,0,(None)`;
+  const lines2 = csv2.split('\n');
+  tick(['reconcile', 'upload', vmo, 'venmo-new.csv'], [lines2[0], lines2[1], row13, ...lines2.slice(2)].join('\n'));
+  assert.equal(sql(`SELECT status FROM llx_onboarding_stmt WHERE ref = '${id(13)}'`), 'matched');
+  assert.match(tick(['reconcile', 'upload', vmo, 'venmo-new.csv'], csv2), /1 transactions read/);
+  assert.equal(sql(`SELECT COUNT(*) FROM llx_onboarding_stmt WHERE ref = '${id(13)}'`), '0', 'gone from the statement');
+  assert.equal(sql(`SELECT COUNT(*) FROM llx_onboarding_stmt_file WHERE fk_account = ${Number(vmo)} AND original = 'venmo-new.csv'`), '1', 'still one record of the statement');
+  assert.equal(Number(json('reconcile', 'lines', vmo).find((l) => l.rowid === sale).rappro), 1, 'the entry it matched stays, for a person');
+
   step('silence is noticed');
   assert.match(tick(['venmo', 'daily']), /last report/);
   tick(['venmo', 'age', '3']);
