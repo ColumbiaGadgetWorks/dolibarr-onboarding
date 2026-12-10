@@ -104,11 +104,11 @@ class OnboardingGcal
 	}
 
 	/**
-	 * getURLContent(), tried again when Dolibarr's own address check failed. That
-	 * check looks the host up in DNS itself before anything is sent, and a missed
-	 * answer comes back as "Host is a numeric address that is not allowed"
-	 * (Dolibarr 24.0.4), "could not be resolved" or "not a valid IP format" (older
-	 * ones). Nothing was sent, so trying again is safe.
+	 * getURLContent(), tried again when the host could not be looked up in DNS.
+	 * Dolibarr 24.0.4 looks it up itself before anything is sent and calls a missed
+	 * answer "Host is a numeric address that is not allowed"; older versions leave
+	 * it to curl ("Could not resolve host") or say "not a valid IP format". Nothing
+	 * was sent, so trying again is safe.
 	 *
 	 * @param string $url Address
 	 * @param string $method GET or POSTALREADYFORMATED
@@ -135,7 +135,7 @@ class OnboardingGcal
 	 */
 	private static function lookupFailed($r)
 	{
-		return !empty($r['curl_error_msg']) && preg_match('/numeric address|could not be resolved|not a valid IP/i', (string) $r['curl_error_msg']);
+		return !empty($r['curl_error_msg']) && preg_match('/numeric address|could not (be )?resolve|not a valid IP/i', (string) $r['curl_error_msg']);
 	}
 
 	/**

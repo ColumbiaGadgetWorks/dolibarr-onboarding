@@ -189,7 +189,7 @@ try {
   const t0 = Date.now();
   assert.match(fc('check'), /[1-9]\d* failed/);
   assert.ok(Date.now() - t0 >= 7000, 'waited between the tries');
-  assert.match(fcj('show', String(oca)).class.gcal_error, new RegExp(`could not look up no-such-host-${ts}\\.invalid in DNS, three tries \\(Host is a numeric address`));
+  assert.match(fcj('show', String(oca)).class.gcal_error, new RegExp(`could not look up no-such-host-${ts}\\.invalid in DNS, three tries`));
   pu('const', 'ONBOARDING_GCAL_SCRIPT_URL', 'http://givebutter:8090/gcal/script');
   assert.match(fc('check'), /0 calendar events put back/, 'the event was right all along');
   assert.equal(fcj('show', String(oca)).class.gcal_error, null, 'so the error is cleared');
