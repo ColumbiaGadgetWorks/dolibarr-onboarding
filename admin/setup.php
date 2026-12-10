@@ -54,6 +54,8 @@ $sections = array(
 		'ONBOARDING_GB_API_KEY' => array('Givebutter API key', 'secret', 'Settings, Integrations, API Keys in Givebutter. Used for the hourly sync and for the Connect button below.'),
 		'ONBOARDING_PUBLIC_URL' => array('This Dolibarr\'s public address', 'text', 'The address the website and Givebutter reach this Dolibarr at, for example https://records.example.org (a tunnel hostname). Leave empty if Dolibarr\'s own address setting is already the public one.'),
 		'ONBOARDING_GB_CAMPAIGN_CODE' => array('Membership campaign code', 'text', 'Only payments to this campaign count as dues. It is the code at the end of the campaign link, for example kxk2FA. Leave empty to count every payment.'),
+		'ONBOARDING_GB_BANK_ACCOUNT' => array('Givebutter bank account', 'text', 'Ref of the Dolibarr bank account every Givebutter payment and its fee are entered on, as they arrive (dues, training fees, tab top-ups, donations). Empty: GIVEBUTTER. Put - to enter nothing.'),
+		'ONBOARDING_GB_BANK_CODES' => array('Accounting accounts for Givebutter entries', 'area', 'One per line, kind=account. Empty lines keep the defaults: training=4300, tab=2500 (member tab credit, a liability until spent), donation=4100 (any campaign that is not dues, training or the tab), fee=6300. Dues are booked as the member\'s subscription.'),
 		'ONBOARDING_CHECKOUT_URL' => array('Dues payment page', 'text', 'Where the signup sends people to pay, for example https://givebutter.com/kxk2FA .'),
 		'ONBOARDING_GB_API_BASE' => array('Givebutter API address', 'text', 'Only change this to point at the sandbox.'),
 		'ONBOARDING_DUES_STANDARD' => array('Standard monthly dues', 'text', ''),
@@ -323,6 +325,23 @@ if ($action == 'discordtest') {
 	header('Location: '.$_SERVER['PHP_SELF']);
 	exit;
 }
+// Givebutter bank entries: catch up from a day (preview first, shown below).
+$gbPreview = null;
+$gbSince = GETPOST('gbsince', 'alphanohtml');
+if (($action == 'gbpreview' || $action == 'gbcatchup') && $gbSince !== '') {
+	$t = preg_match('/^\d{4}-\d{2}-\d{2}$/', $gbSince) ? strtotime($gbSince.' 00:00:00') : 0;
+	if (!$t || $t > dol_now()) {
+		setEventMessages('Pick a day in the past, as YYYY-MM-DD.', null, 'errors');
+	} else {
+		$r = $svc->givebutter()->bank()->catchUp($t, $action == 'gbpreview');
+		if ($action == 'gbcatchup') {
+			setEventMessages($r['summary'], null);
+			header('Location: '.$_SERVER['PHP_SELF'].'#gb-bank');
+			exit;
+		}
+		$gbPreview = $r;
+	}
+}
 if (in_array($action, array('runsync', 'rundaily', 'connect', 'roletags', 'fetchdocs', 'runbookings', 'runpaypal'), true)) {
 	if ($action == 'fetchdocs') {
 		$out = $svc->fetchDocs();
@@ -421,6 +440,32 @@ if ($connected) {
 		print ' <span class="warning">That address looks internal, so Givebutter cannot reach it: set "This Dolibarr\'s public address" below and press Reconnect.</span>';
 	}
 	print ' If payments arrive late, check the delivery log in Givebutter (Settings, Developers, Webhooks).</span>';
+}
+$gbBank = $svc->givebutter()->bank();
+$gbAcc = $gbBank->account();
+print '<br><span class="small" id="gb-bank">';
+if (!$gbAcc) {
+	print '<span class="warning">Givebutter payments are not entered on a bank account: '.(OnboardingGbBank::accountRef() === '' ? 'turned off below.' : 'there is no bank account with ref '.dol_escape_htmltag(OnboardingGbBank::accountRef()).'.').'</span>';
+} else {
+	$st = $gbBank->status();
+	print 'Each payment and its fee are entered on <a href="'.DOL_URL_ROOT.'/compta/bank/bankentries_list.php?id='.((int) $gbAcc->id).'">'.dol_escape_htmltag($gbAcc->label).'</a> as it arrives. Last entered: <strong>'.($st['last'] ? dol_print_date($st['last'], 'dayhour') : 'none yet').'</strong> ('.$st['month'].' in 30 days).';
+	print '</span><form method="POST" action="'.$_SERVER['PHP_SELF'].'#gb-bank" class="inline-block small">';
+	print '<input type="hidden" name="token" value="'.newToken().'">';
+	print ' Catch up from <input type="date" name="gbsince" value="'.dol_escape_htmltag($gbSince !== '' ? $gbSince : dol_print_date(dol_now() - 30 * 86400, '%Y-%m-%d')).'"> ';
+	print '<button type="submit" name="action" value="gbpreview" class="button smallpaddingimp">Preview</button> ';
+	print '<button type="submit" name="action" value="gbcatchup" class="button smallpaddingimp" onclick="return confirm(\'Enter the missing Givebutter payments on the bank account?\')">Catch up</button>';
+	print ' <span class="opacitymedium">enters the Givebutter payments since then that are not on the account yet (after the sync was off a while), matching entries already there.</span></form><span class="small">';
+}
+print '</span>';
+if ($gbPreview !== null) {
+	print '<br><strong>'.dol_escape_htmltag($gbPreview['summary']).'</strong>';
+	if ($gbPreview['rows']) {
+		print '<table class="noborder centpercent small"><tr class="liste_titre"><td>Day</td><td>Kind</td><td>Entry</td><td class="right">Amount</td><td class="right">Fee</td><td>What</td></tr>';
+		foreach (array_slice($gbPreview['rows'], 0, 300) as $row) {
+			print '<tr class="oddeven'.($row['before'] ? ' opacitymedium' : '').'"><td>'.dol_escape_htmltag($row['day']).'</td><td>'.dol_escape_htmltag($row['kind']).'</td><td>'.dol_escape_htmltag($row['label']).'</td><td class="right">'.price($row['amount']).'</td><td class="right">'.($row['fee'] ? price($row['fee']) : '').'</td><td>'.dol_escape_htmltag($row['what']).'</td></tr>';
+		}
+		print '</table>';
+	}
 }
 print ' <a class="butAction" href="'.dol_buildpath('/onboarding/admin/import.php', 1).'">Import existing members</a>';
 print ' <a class="butAction" href="'.dol_buildpath('/onboarding/admin/import-emails.php', 1).'">Import email list</a>';

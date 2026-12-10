@@ -23,6 +23,7 @@
  *   php tick.php tab setup WAREHOUSE CAMPAIGN | product REF LABEL PRICE TAGGED | restock PRODUCT QTY | stock PRODUCT | age ROW SECONDS | balance MEMBER | welcome | unmatched | assign ROW MEMBER | adjust MEMBER AMOUNT NOTE | status MEMBER 0|1 | daily
  *   php tick.php purchase const NAME VALUE | roletags | tag EMAIL ROLE | untag EMAIL ROLE | member EMAIL CODE FIRST LAST | budget ZONE AMOUNT | bank LABEL | pay ID ACCOUNT | link ID EMAIL ACTION | show ID
  *                         | login EMAIL (a Dolibarr login linked to that member) | handle ID VALUE | task ID
+ *   php tick.php gbbank account REF | entries REF | tx TXID | catchup DAYS_AGO [dry] | typed REF DAYS_AGO AMOUNT LABEL | balance REF
  *   php tick.php access tables | fields | save JSON [ID] | services | delete ID | grant MEMBER SERVICE | revoke MEMBER SERVICE pause|remove [REASON] | grants MEMBER | log [MEMBER] | fake
  */
 
@@ -131,6 +132,47 @@ if ($job == 'daily') {
 		echo "ok\n";
 	} elseif ($what == 'through') {
 		echo dol_print_date(getDolGlobalInt('ONBOARDING_PAYPAL_SYNCED_THROUGH'), '%Y-%m-%d %H:%M')."\n";
+	}
+} elseif ($job == 'gbbank') {
+	// Givebutter bank entries: gbbank account REF | entries REF | tx TXID | catchup DAYS_AGO [dry]
+	//                          | typed REF DAYS_AGO AMOUNT LABEL (an entry somebody typed in) | balance REF
+	require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
+	$what = isset($argv[2]) ? $argv[2] : '';
+	$acc = new Account($db);
+	$found = isset($argv[3]) && !in_array($what, array('tx', 'catchup', 'get'), true) ? $acc->fetch(0, $argv[3]) > 0 : false;
+	if ($what == 'account') {
+		if (!$found) {
+			$acc->ref = $argv[3];
+			$acc->label = 'Givebutter '.$argv[3];
+			$acc->type = Account::TYPE_CURRENT;
+			$acc->currency_code = 'USD';
+			$acc->country_id = 11;
+			$acc->date_solde = dol_now() - 400 * 86400;
+			$acc->solde = 0;
+			$id = $acc->create($user);
+			echo ($id > 0 ? 'created '.$id : 'failed: '.$acc->error)."\n";
+		} else {
+			echo 'exists '.$acc->id."\n";
+		}
+	} elseif ($what == 'get') {
+		echo getDolGlobalString($argv[3])."\n";
+	} elseif ($what == 'entries') {
+		$p = $db->prefix();
+		$out = array();
+		$res = $db->query("SELECT b.rowid, b.dateo, b.amount, b.label, b.num_chq, (SELECT GROUP_CONCAT(u.type) FROM ".$p."bank_url AS u WHERE u.fk_bank = b.rowid) AS links, (SELECT pv.accountancy_code FROM ".$p."payment_various AS pv WHERE pv.fk_bank = b.rowid LIMIT 1) AS code, (SELECT s.rowid FROM ".$p."subscription AS s WHERE s.fk_bank = b.rowid LIMIT 1) AS sub FROM ".$p."bank AS b WHERE b.fk_account = ".((int) $acc->id)." ORDER BY b.rowid");
+		while ($res && ($o = $db->fetch_object($res))) {
+			$out[] = array('id' => (int) $o->rowid, 'day' => substr($o->dateo, 0, 10), 'amount' => round((float) $o->amount, 2), 'label' => $o->label, 'ref' => (string) $o->num_chq, 'links' => (string) $o->links, 'code' => (string) $o->code, 'sub' => (int) $o->sub);
+		}
+		echo json_encode($out)."\n";
+	} elseif ($what == 'tx') {
+		$res = $db->query("SELECT kind, amount, fee, fk_bank, fk_bank_fee, note FROM ".$db->prefix()."onboarding_gb_bank WHERE gb_transaction_id = '".$db->escape($argv[3])."'");
+		echo json_encode($res ? $db->fetch_object($res) : null)."\n";
+	} elseif ($what == 'catchup') {
+		echo json_encode($svc->givebutter()->bank()->catchUp(dol_now() - (int) $argv[3] * 86400, isset($argv[4]) && $argv[4] == 'dry'))."\n";
+	} elseif ($what == 'typed') {
+		echo $acc->addline(dol_now() - (int) $argv[4] * 86400, 'VIR', $argv[6], (float) $argv[5], '', 0, $user)."\n";
+	} elseif ($what == 'balance') {
+		echo round((float) $acc->solde(1), 2)."\n";
 	}
 } elseif ($job == 'paypal') {
 	// paypal setup ID: a PayPal member whose last month ended 10 days ago |

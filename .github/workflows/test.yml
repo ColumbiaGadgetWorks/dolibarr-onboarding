@@ -98,6 +98,8 @@ jobs:
         run: node e2e-vote-discord.mjs
       - name: Access requests (catalogue, fake provisioner, log)
         run: node e2e-access.mjs
+      - name: Givebutter bank entries
+        run: node e2e-givebutter-bank.mjs
       - name: Staff pages render
         run: bash smoke-pages.sh
       - name: Logs
