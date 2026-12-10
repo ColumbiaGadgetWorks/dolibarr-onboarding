@@ -168,6 +168,9 @@ foreach ($accounts as $a) {
 		if (!empty($aside['duplicate'])) {
 			$said[] = $aside['duplicate'].' that another upload already had';
 		}
+		if (!empty($aside['email'])) {
+			$said[] = $aside['email'].' already read from Venmo\'s emails';
+		}
 		if (!empty($aside['already'])) {
 			$said[] = $aside['already'].' matched to entries reconciled earlier by hand';
 		}
