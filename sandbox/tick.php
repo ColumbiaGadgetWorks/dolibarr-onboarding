@@ -23,7 +23,7 @@
  *   php tick.php tab setup WAREHOUSE CAMPAIGN | product REF LABEL PRICE TAGGED | restock PRODUCT QTY | stock PRODUCT | age ROW SECONDS | balance MEMBER | welcome | unmatched | assign ROW MEMBER | adjust MEMBER AMOUNT NOTE | status MEMBER 0|1 | daily
  *   php tick.php purchase const NAME VALUE | roletags | tag EMAIL ROLE | untag EMAIL ROLE | member EMAIL CODE FIRST LAST | budget ZONE AMOUNT | bank LABEL | pay ID ACCOUNT | link ID EMAIL ACTION | show ID
  *                         | login EMAIL (a Dolibarr login linked to that member) | handle ID VALUE | task ID
- *   php tick.php gbbank account REF | entries REF | tx TXID | catchup DAYS_AGO [dry] | typed REF DAYS_AGO AMOUNT LABEL | balance REF
+ *   php tick.php gbbank account REF | entries REF | tx TXID | catchup DAYS_AGO [dry] | typed REF DAYS_AGO AMOUNT LABEL | balance REF | feed REF
  *   php tick.php access tables | fields | save JSON [ID] | services | delete ID | grant MEMBER SERVICE | revoke MEMBER SERVICE pause|remove [REASON] | grants MEMBER | log [MEMBER] | fake
  */
 
@@ -136,6 +136,7 @@ if ($job == 'daily') {
 } elseif ($job == 'gbbank') {
 	// Givebutter bank entries: gbbank account REF | entries REF | tx TXID | catchup DAYS_AGO [dry]
 	//                          | typed REF DAYS_AGO AMOUNT LABEL (an entry somebody typed in) | balance REF
+	//                          | feed REF (the daily reconciling from Givebutter's transactions and payouts)
 	require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
 	$what = isset($argv[2]) ? $argv[2] : '';
 	$acc = new Account($db);
@@ -144,6 +145,7 @@ if ($job == 'daily') {
 		if (!$found) {
 			$acc->ref = $argv[3];
 			$acc->label = 'Givebutter '.$argv[3];
+			$acc->rappro = 1;
 			$acc->type = Account::TYPE_CURRENT;
 			$acc->currency_code = 'USD';
 			$acc->country_id = 11;
@@ -165,7 +167,7 @@ if ($job == 'daily') {
 		}
 		echo json_encode($out)."\n";
 	} elseif ($what == 'tx') {
-		$res = $db->query("SELECT kind, amount, fee, fk_bank, fk_bank_fee, note FROM ".$db->prefix()."onboarding_gb_bank WHERE gb_transaction_id = '".$db->escape($argv[3])."'");
+		$res = $db->query("SELECT kind, amount, fee, fk_bank, fk_bank_fee, fk_bank_refund, refunded_at, note FROM ".$db->prefix()."onboarding_gb_bank WHERE gb_transaction_id = '".$db->escape($argv[3])."'");
 		echo json_encode($res ? $db->fetch_object($res) : null)."\n";
 	} elseif ($what == 'catchup') {
 		echo json_encode($svc->givebutter()->bank()->catchUp(dol_now() - (int) $argv[3] * 86400, isset($argv[4]) && $argv[4] == 'dry'))."\n";
@@ -173,6 +175,10 @@ if ($job == 'daily') {
 		echo $acc->addline(dol_now() - (int) $argv[4] * 86400, 'VIR', $argv[6], (float) $argv[5], '', 0, $user)."\n";
 	} elseif ($what == 'balance') {
 		echo round((float) $acc->solde(1), 2)."\n";
+	} elseif ($what == 'feed') {
+		dol_include_once('/onboarding/class/reconcile.class.php');
+		$rec = new OnboardingReconcile($db, $svc);
+		echo $rec->givebutter($user)."\n";
 	}
 } elseif ($job == 'paypal') {
 	// paypal setup ID: a PayPal member whose last month ended 10 days ago |

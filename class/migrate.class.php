@@ -43,6 +43,8 @@ class OnboardingMigrations
 		array('0.23.0', 'onboarding_training', 'amount_net', 'double(24,8)'),
 		array('0.31.0', 'onboarding_purchase', 'decided_by', 'varchar(255)'),
 		array('0.31.0', 'onboarding_purchase', 'fk_task', 'integer'),
+		array('0.38.0', 'onboarding_gb_bank', 'fk_bank_refund', 'integer'),
+		array('0.38.0', 'onboarding_gb_bank', 'refunded_at', 'datetime'),
 	);
 
 	/**

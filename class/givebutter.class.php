@@ -234,6 +234,14 @@ class OnboardingGivebutter
 		if ($txid === '') {
 			return 'ignored: no id';
 		}
+		// A refund: the payment (if it never was) and the refund, on the bank account.
+		// Nothing else is undone: the alerts address is told when it matters.
+		$gbBank = $this->bank();
+		$refund = $gbBank::refundOf($t);
+		if ($refund !== null) {
+			$bank = $gbBank->refund($t, $this->kindOf($t), $refund);
+			return 'refund'.($bank !== '' ? ' ('.$bank.')' : '');
+		}
 		if (isset($t['status']) && $t['status'] !== 'succeeded') {
 			return 'ignored: status '.$t['status'];
 		}

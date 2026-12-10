@@ -123,6 +123,47 @@ try {
   for (const id of ours) {
     assert.equal(Number(lines.find((l) => Number(l.rowid) === Number(id)).rappro), 1, `entry ${id} reconciled`);
   }
+
+  const control = async (what, body) => (await fetch(`${MOCK}/control/${what}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+
+  step('a refund: the payment back out on the same accounting account, once; Givebutter keeps its fee');
+  const back = await pay({ email: `gbb-back-${stamp}@example.test`, first_name: 'Rhea', last_name: `Back${stamp}`, amount: 41.37, fee: 1.12, campaign: 'DONATE', frequency: 'once' });
+  r = tx(back.transaction.id);
+  assert.ok(r.fk_bank > 0 && r.fk_bank_fee > 0, 'the payment and its fee are on the account');
+  await control('refund', { id: back.transaction.id });
+  tick(['sync']);
+  r = tx(back.transaction.id);
+  assert.ok(r.fk_bank_refund > 0, 'the refund is entered');
+  const refundLine = entry(r.fk_bank_refund);
+  assert.equal(refundLine.amount, -41.37);
+  assert.equal(refundLine.code, '4100', 'on the donation account, as the payment');
+  assert.match(refundLine.label, /^Refund: Donation Rhea/);
+  assert.equal(entry(r.fk_bank_fee).amount, -1.12, 'the fee line stays');
+  const afterRefund = entries().length;
+  tick(['sync']);
+  assert.equal(entries().length, afterRefund, 'the refund is not entered twice');
+
+  step('a partial refund does not say how much: a person is told, nothing is entered');
+  const part = await pay({ email: `gbb-part-${stamp}@example.test`, first_name: 'Pia', last_name: `Part${stamp}`, amount: 22.41, fee: 0.95, campaign: 'DONATE', frequency: 'once' });
+  await control('refund', { id: part.transaction.id, partial: true });
+  tick(['sync']);
+  r = tx(part.transaction.id);
+  assert.equal(r.fk_bank_refund, null);
+  assert.equal(r.note, 'partial refund: told a person');
+
+  step('the daily Givebutter reconciling: payments, the refund, a payout and typed-in interest ticked off');
+  await control('payout', { amount: 87.65 });
+  const transfer = Number(last(tick(['gbbank', 'typed', REF, '0', '-87.65', 'Transfer to Central (payout)'])));
+  const interest = Number(last(tick(['gbbank', 'typed', REF, '0', '0.37', 'Givebutter wallet interest'])));
+  const fed = last(tick(['gbbank', 'feed', REF]));
+  console.log(fed);
+  assert.match(fed, /^Givebutter: \d+ transactions and [1-9]\d* payouts read, [1-9]\d* entries reconciled/);
+  const after = json('reconcile', 'lines', String(accountId));
+  const ticked = (id) => Number(after.find((l) => Number(l.rowid) === Number(id)).rappro) === 1;
+  const b = tx(back.transaction.id);
+  for (const [what, id] of [['refunded payment', b.fk_bank], ['its fee', b.fk_bank_fee], ['the refund', b.fk_bank_refund], ['the payout', transfer], ['the interest', interest]]) {
+    assert.ok(ticked(id), `${what} (entry ${id}) reconciled`);
+  }
   console.log('\nGivebutter bank entries: all checks passed');
 } finally {
   for (const [k, v] of Object.entries(kept)) setConst(k, v);

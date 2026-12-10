@@ -1626,6 +1626,123 @@ ACCTVERIFY => 4900 Other income (account checks)
 	}
 
 	/**
+	 * @return int The Givebutter bank account (the one Givebutter payments are entered on), 0 when there is none
+	 */
+	public function givebutterAccount()
+	{
+		dol_include_once('/onboarding/class/gbbank.class.php');
+		$gbb = new OnboardingGbBank($this->db, $this->svc);
+		$acc = $gbb->account();
+		return $acc && empty($acc->clos) && !empty($acc->rappro) ? (int) $acc->id : 0;
+	}
+
+	/**
+	 * Givebutter's own transactions and payouts as the statement, read from the
+	 * oldest unreconciled Givebutter entry (a few days before), and reconcile:
+	 * each payment at its full amount with Givebutter's fee, each refund, and
+	 * each payout to the bank (its fee, if any, on its own line). Wallet
+	 * interest is not in Givebutter's API: an entry typed in with "interest"
+	 * in its label is reconciled with them.
+	 *
+	 * @param User $user Who
+	 * @return string What happened; contains "failed" when Givebutter could not be read
+	 */
+	public function givebutter($user)
+	{
+		$acc = $this->givebutterAccount();
+		if (!$acc) {
+			return 'Givebutter reconciling: no open Givebutter account with reconciliation on';
+		}
+		if (getDolGlobalString('ONBOARDING_GB_API_KEY') === '') {
+			return 'Givebutter reconciling: Givebutter is not connected';
+		}
+		$p = $this->db->prefix();
+		$res = $this->db->query("SELECT MIN(dateo) AS d FROM ".$p."bank WHERE fk_account = ".$acc." AND rappro = 0");
+		$o = $res ? $this->db->fetch_object($res) : null;
+		if (!$o || !$o->d) {
+			return 'Givebutter: nothing to reconcile';
+		}
+		$now = OnboardingService::now();
+		$from = max(strtotime(substr((string) $o->d, 0, 10).' 00:00:00') - (self::window() + 1) * 86400, $now - 3 * 365 * 86400);
+		$gb = $this->svc->givebutter();
+		$rows = array();
+		$url = '/transactions?updatedAfter='.rawurlencode(gmdate('Y-m-d\TH:i:s\Z', $from));
+		for ($page = 0; $page < 100 && $url; $page++) {
+			$json = $gb->gbGet($url);
+			if ($json === null) {
+				return 'Givebutter reconciling failed: the transactions could not be read';
+			}
+			foreach ((isset($json['data']) && is_array($json['data']) ? $json['data'] : array()) as $t) {
+				$refund = OnboardingGbBank::refundOf($t);
+				if (!isset($t['id']) || (isset($t['status']) && $t['status'] !== 'succeeded' && $refund === null)) {
+					continue; // Failed or pending: never in the balance.
+				}
+				list($amount, $fee, $net, $offline) = OnboardingGbBank::money($t);
+				$when = OnboardingGbBank::when($t);
+				if ($offline || $amount <= 0 || $when < $from) {
+					continue;
+				}
+				$kind = $gb->kindOf($t);
+				$label = OnboardingGbBank::label($t, $kind);
+				$rows[] = array('date' => date('Y-m-d', $when), 'amount' => $amount, 'fee' => $fee, 'alts' => abs($fee) > 0.005 ? array($net) : array(), 'label' => dol_trunc('Givebutter payment: '.$label, 250, 'right', 'UTF-8', 1), 'ref' => (string) $t['id'], 'balance' => null);
+				// A partial refund does not say how much: a person enters it, and reconciles it.
+				if ($refund !== null && !$refund['partial']) {
+					$rows[] = array('date' => date('Y-m-d', $refund['when']), 'amount' => -$amount, 'fee' => 0.0, 'alts' => array(), 'label' => dol_trunc('Givebutter refund: '.$label, 250, 'right', 'UTF-8', 1), 'ref' => $t['id'].'-refund', 'balance' => null);
+				}
+			}
+			$url = !empty($json['links']['next']) ? $json['links']['next'] : '';
+		}
+		if ($url !== '') {
+			return 'Givebutter reconciling failed: more than 100 pages of transactions';
+		}
+		$payouts = 0;
+		$url = '/payouts';
+		for ($page = 0; $page < 100 && $url; $page++) {
+			$json = $gb->gbGet($url);
+			if ($json === null) {
+				return 'Givebutter reconciling failed: the payouts could not be read';
+			}
+			$older = false;
+			foreach ((isset($json['data']) && is_array($json['data']) ? $json['data'] : array()) as $po) {
+				$st = strtolower(isset($po['status']) ? (string) $po['status'] : '');
+				$day = !empty($po['paid_at']) ? (string) $po['paid_at'] : (!empty($po['created_at']) ? (string) $po['created_at'] : '');
+				$when = $day !== '' ? strtotime($day) : 0;
+				if (!$when || in_array($st, array('failed', 'canceled', 'cancelled', 'reversed'), true)) {
+					continue;
+				}
+				if ($when < $from) {
+					$older = true;
+					continue;
+				}
+				$gross = isset($po['amount']) && is_numeric($po['amount']) ? round((float) $po['amount'], 2) : 0.0;
+				$sent = isset($po['payout']) && is_numeric($po['payout']) ? round((float) $po['payout'], 2) : $gross;
+				if ($sent <= 0) {
+					continue;
+				}
+				// What reached the bank leaves the wallet as a transfer; a payout fee is its own line.
+				$feeOut = $gross > $sent ? round($sent - $gross, 2) : 0.0;
+				$rows[] = array('date' => date('Y-m-d', $when), 'amount' => -$sent, 'fee' => $feeOut, 'alts' => array(), 'label' => dol_trunc('Givebutter payout to the bank'.(!empty($po['id']) ? ' '.$po['id'] : ''), 250, 'right', 'UTF-8', 1), 'ref' => 'payout-'.(isset($po['id']) ? (string) $po['id'] : date('Ymd', $when)), 'balance' => null);
+				$payouts++;
+			}
+			// Newest first: once a page reaches back past the start, later pages are older still.
+			$url = !$older && !empty($json['links']['next']) ? $json['links']['next'] : '';
+		}
+		$this->store($acc, $rows, array('source' => 'api', 'original' => 'Givebutter, read automatically', 'filename' => '', 'who' => 'Givebutter connection'));
+		$done = $this->match($acc, $user);
+		// Wallet interest: only on Givebutter's monthly statement, typed in by hand.
+		$res = $this->db->query("SELECT b.rowid, b.dateo FROM ".$p."bank AS b WHERE b.fk_account = ".$acc." AND b.rappro = 0 AND b.amount > 0 AND LOWER(b.label) LIKE '%interest%' AND NOT EXISTS (SELECT 1 FROM ".$p."onboarding_gb_bank AS g WHERE g.fk_bank = b.rowid OR g.fk_bank_fee = b.rowid OR g.fk_bank_refund = b.rowid)");
+		$interest = array();
+		while ($res && ($o = $this->db->fetch_object($res))) {
+			$interest[(int) $o->rowid] = substr((string) $o->dateo, 0, 10);
+		}
+		foreach ($interest as $id => $day) {
+			$done += $this->reconcileLine($id, $day, $user) ? 1 : 0;
+		}
+		$left = $this->openCount($acc);
+		return 'Givebutter: '.(count($rows) - $payouts).' transactions and '.$payouts.' payouts read, '.$done.' entries reconciled'.($left ? ', '.$left.' to check' : '');
+	}
+
+	/**
 	 * PayPal's own transaction list as the statement: read from the oldest
 	 * unreconciled PayPal entry (a few days before) to yesterday, and reconcile.
 	 *
@@ -1703,6 +1820,9 @@ ACCTVERIFY => 4900 Other income (account checks)
 		dol_include_once('/onboarding/class/paypal.class.php');
 		if ($this->paypalAccount() && OnboardingPaypal::configured()) {
 			$out[] = $this->paypal($user);
+		}
+		if ($this->givebutterAccount() && getDolGlobalString('ONBOARDING_GB_API_KEY') !== '') {
+			$out[] = $this->givebutter($user);
 		}
 		$n = 0;
 		foreach ($this->accounts() as $a) {
