@@ -4,12 +4,12 @@
 // provisioner (pause, resume, remove, a failure), and the log.
 //
 //   node e2e-access.mjs
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import assert from 'node:assert/strict';
 
 const DOLI = process.env.DOLI_URL || 'http://localhost:8080';
 const stamp = Date.now();
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
 const last = (out) => out.split('\n').pop();
 const ac = (...args) => JSON.parse(last(tick('access', ...args)));
 const pu = (...args) => last(tick('purchase', ...args));

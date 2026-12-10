@@ -7,7 +7,7 @@
 // that puts back a hand edit, and cancelling.
 //
 //   node e2e-freeclass.mjs   (after e2e.mjs)
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import assert from 'node:assert/strict';
 
 const DOLI = process.env.DOLI_URL || 'http://localhost:8080';
@@ -16,7 +16,7 @@ const MOCK = process.env.MOCK_URL || 'http://localhost:8090';
 const KEY = process.env.ONBOARDING_API_KEY || 'sandbox-key-sandbox-key-sandbox-key';
 const ts = Date.now();
 
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
 const last = (out) => out.split('\n').pop();
 const fc = (...args) => last(tick('freeclass', ...args));
 const fcj = (...args) => JSON.parse(fc(...args));

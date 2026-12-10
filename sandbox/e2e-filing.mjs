@@ -3,7 +3,7 @@
 // both filings done; reminders, the board's escalation and the questions box.
 //
 //   node e2e-filing.mjs   (after e2e.mjs; pretends it is June of next year)
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import assert from 'node:assert/strict';
 
 const DOLI = process.env.DOLI_URL || 'http://localhost:8080';
@@ -14,9 +14,9 @@ const PRESIDENT = `president-${stamp}@example.test`;
 const SECRETARY = `secretary-${stamp}@example.test`;
 const ACCOUNT = `Checking ${stamp}`;
 
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
 const last = (out) => out.split('\n').pop();
-const sql = (q) => execFileSync('docker', ['compose', 'exec', '-T', 'db', 'mariadb', '-N', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e', q], { encoding: 'utf8' }).trim();
+const sql = (q) => composeExec(['db', 'mariadb', '-N', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e', q], { encoding: 'utf8' }).trim();
 const setConst = (k, v) => tick('purchase', 'const', k, v);
 const step = (name) => console.log(`\n== ${name}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -4,15 +4,15 @@
 // the login again, and disconnecting.
 //
 //   node e2e-plaid.mjs   (after e2e-reconcile.mjs)
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import assert from 'node:assert/strict';
 
 const MOCK = process.env.MOCK_URL || 'http://localhost:8090';
 const stamp = Date.now();
-const tick = (args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
+const tick = (args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
 const last = (out) => out.split('\n').pop();
 const json = (...args) => JSON.parse(last(tick(args)));
-const sql = (q) => execFileSync('docker', ['compose', 'exec', '-T', 'db', 'mariadb', '-N', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e', q], { encoding: 'utf8' }).trim();
+const sql = (q) => composeExec(['db', 'mariadb', '-N', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e', q], { encoding: 'utf8' }).trim();
 const step = (name) => console.log(`\n== ${name}`);
 const setConst = (k, v) => tick(['purchase', 'const', k, v]);
 const day = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);

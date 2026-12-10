@@ -4,11 +4,11 @@
 // sync was off, and Givebutter's export then only ticking the entries off.
 //
 //   node e2e-givebutter-bank.mjs   (after e2e.mjs; uses its own bank account and puts the settings back)
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import assert from 'node:assert/strict';
 
 const MOCK = process.env.MOCK_URL || 'http://localhost:8090';
-const tick = (args, input) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
+const tick = (args, input) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
 const last = (out) => out.split('\n').pop();
 const json = (...args) => JSON.parse(last(tick(args)));
 const setConst = (k, v) => tick(['purchase', 'const', k, v]);

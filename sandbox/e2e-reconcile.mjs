@@ -2,16 +2,16 @@
 // what does not match left for a person, and PayPal read from PayPal.
 //
 //   node e2e-reconcile.mjs   (after e2e-paypal.mjs, which leaves the PayPal account and its entries)
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 
 const stamp = Date.now();
 const MOCK = process.env.MOCK_URL || 'http://localhost:8090';
-const tick = (args, input) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
+const tick = (args, input) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
 const last = (out) => out.split('\n').pop();
 const json = (...args) => JSON.parse(last(tick(args)));
-const sql = (q) => execFileSync('docker', ['compose', 'exec', '-T', 'db', 'mariadb', '-N', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e', q], { encoding: 'utf8' }).trim();
+const sql = (q) => composeExec(['db', 'mariadb', '-N', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e', q], { encoding: 'utf8' }).trim();
 const step = (name) => console.log(`\n== ${name}`);
 
 const day = (n) => new Date(Date.now() + n * 86400e3).toISOString().slice(0, 10);

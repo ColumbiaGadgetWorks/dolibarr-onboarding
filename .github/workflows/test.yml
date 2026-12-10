@@ -36,19 +36,22 @@ jobs:
       - run: find . -name '*.php' -print0 | xargs -0 -n1 php -l
 
   e2e:
+    name: e2e (${{ matrix.dolibarr }}, ${{ matrix.group }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # 'latest' is the same image as '24' until Dolibarr 25 ships, so on pushes and
-        # PRs it only ran the whole suite twice. It runs in the weekly and manual runs,
-        # where a new Dolibarr release shows up without turning an unrelated PR red.
-        dolibarr: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["latest", "24", "19.0.4"]' || '["24", "19.0.4"]') }}
+        # 'prod' is the Dolibarr release the TrueNAS runs, read from .github/scan-images.txt,
+        # so the Renovate PR that moves it also tests the new release. 'latest' and the
+        # oldest release tested run weekly and by hand, where a new Dolibarr release shows
+        # up without turning an unrelated PR red.
+        dolibarr: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["prod", "latest", "19.0.4"]' || '["prod"]') }}
+        # The e2e scripts in three groups side by side, each on its own sandbox (see sandbox/e2e-group.sh).
+        group: [purchases, trainings, money]
     defaults:
       run:
         working-directory: sandbox
     env:
-      DOLIBARR_VERSION: ${{ matrix.dolibarr }}
       # The website is not part of this job, so webhooks go straight to Dolibarr.
       MOCK_WEBHOOK_URL: http://dolibarr/custom/onboarding/public/api.php?action=givebutter
       MOCK_DOLIBARR_KEY: sandbox-key-sandbox-key-sandbox-key
@@ -58,7 +61,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: docker compose up -d db dolibarr givebutter mail
+      - name: Pick the Dolibarr version
+        run: |
+          v='${{ matrix.dolibarr }}'
+          [ "$v" = prod ] && v=$(sed -n 's|^dolibarr/dolibarr:||p' ../.github/scan-images.txt)
+          echo "DOLIBARR_VERSION=${v:?no dolibarr/dolibarr line in .github/scan-images.txt}" | tee -a "$GITHUB_ENV"
+      - name: Start the sandbox
+        # Once in a while the database is not ready in time on a busy runner: start again once.
+        run: |
+          up() { docker compose up -d db dolibarr givebutter mail; }
+          up || { echo "::warning::The sandbox did not start; starting it again"; docker compose logs --no-color --tail 80 db; docker compose down -v; up; }
       - name: Wait for Dolibarr to install and the module to be enabled
         run: |
           for i in $(seq 1 90); do
@@ -68,46 +80,12 @@ jobs:
             sleep 5
           done
           exit 1
-      - run: node e2e.mjs
-      - name: Purchase requests
-        run: node e2e-purchase.mjs
-      - name: Member tab
-        run: node e2e-tab.mjs
-      - name: Training bookings
-        run: node e2e-training.mjs
-      - name: On-the-spot trainings
-        run: node e2e-spot.mjs
-      - name: Member votes
-        run: node e2e-vote.mjs
-      - name: Email approval
-        run: node e2e-mailgate.mjs
-      - name: Discord approvals
-        run: node e2e-discord.mjs
-      - name: PayPal sync
-        run: node e2e-paypal.mjs
-      - name: Yearly filings
-        run: node e2e-filing.mjs
-      - name: Reconcile bank accounts
-        run: node e2e-reconcile.mjs
-      - name: Bank feeds (Plaid)
-        run: node e2e-plaid.mjs
-      - name: Venmo emails
-        run: node e2e-venmo.mjs
-      - name: Security policy (logins, retention)
-        run: node e2e-security.mjs
-      - name: Free classes
-        run: node e2e-freeclass.mjs
-      - name: Member votes on Discord
-        run: node e2e-vote-discord.mjs
-      - name: Access requests (catalogue, fake provisioner, log)
-        run: node e2e-access.mjs
-      - name: Givebutter bank entries
-        run: node e2e-givebutter-bank.mjs
-      - name: Staff pages render
-        run: bash smoke-pages.sh
+      - name: Run the ${{ matrix.group }} scripts
+        run: bash e2e-group.sh ${{ matrix.group }}
       - name: Logs
         if: always()
         run: |
+          docker compose logs --no-color --tail 60 db
           docker compose logs --no-color --tail 300 dolibarr givebutter
           docker compose exec -T dolibarr sh -c 'tail -n 200 /var/www/documents/dolibarr.log 2>/dev/null; cat /var/www/documents/initdb.log 2>/dev/null | tail -n 60' || true
 
@@ -129,9 +107,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Pick the website version
-        run: echo "WEBSITE_REF=${{ inputs.website_ref || (github.event_name == 'schedule' && 'main') || env.WEBSITE_PIN }}" >> "$GITHUB_ENV"
-      - run: docker compose up -d
+      - name: Pick the website and Dolibarr versions
+        run: |
+          echo "WEBSITE_REF=${{ inputs.website_ref || (github.event_name == 'schedule' && 'main') || env.WEBSITE_PIN }}" >> "$GITHUB_ENV"
+          v=$(sed -n 's|^dolibarr/dolibarr:||p' ../.github/scan-images.txt)
+          echo "DOLIBARR_VERSION=${v:?no dolibarr/dolibarr line in .github/scan-images.txt}" | tee -a "$GITHUB_ENV"
+      - name: Start the sandbox
+        run: docker compose up -d || { echo "::warning::The sandbox did not start; starting it again"; docker compose logs --no-color --tail 80 db; docker compose down -v; docker compose up -d; }
       - name: Wait for Dolibarr and the website
         run: |
           for i in $(seq 1 120); do
@@ -144,4 +126,4 @@ jobs:
       - run: node smoke-stack.mjs
       - name: Logs
         if: always()
-        run: docker compose logs --no-color --tail 120 website givebutter dolibarr
+        run: docker compose logs --no-color --tail 120 db website givebutter dolibarr
