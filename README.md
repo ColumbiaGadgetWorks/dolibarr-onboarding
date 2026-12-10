@@ -802,6 +802,11 @@ Venmo has no API, but it emails every payment. A Google Apps Script in the mailb
 those emails reads Venmo's payment emails for the organization's Venmo profile every hour and
 reports the payments to Dolibarr, which puts them on the Venmo account as statement lines:
 matched to entries, entered by the rules (sodas), or left for a person, as with an upload.
+Each payment is known by its Venmo transaction id: two payments with different ids are two
+payments, however alike (a second $1 soda a few days after the first is never set aside as a
+copy of it). Venmo's statement CSV, when uploaded, is matched to them by the same ids; its
+summary row gives the month's beginning and ending balance, and a payment it shows paid with a
+card or bank (not the Venmo balance) is left out.
 
 - **What the script reads and sends.** It only lists mail from venmo@venmo.com that names the
   organization's handle (`@columbiagadgetworks`), and only uses an email Gmail confirmed came

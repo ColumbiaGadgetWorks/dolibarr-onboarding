@@ -142,6 +142,21 @@ try {
   assert.match((await send({ payments: [{ id: `8${stamp}`, date: day(0), kind: 'transfer', amount: -30, name: 'Test Bank ending 9999', note: '' }] })).result, /0 new payments/, 'a transfer the statement gave first is not kept again from its email');
   assert.deepEqual(open(vmo), [-50, -30, -25, 5]);
 
+  step("Venmo's current statement layout: balances from its summary row, card-paid payments left out");
+  const HDR = 'Transaction ID,Date,Time (UTC),Type,Status,Note,From,To,Amount (total),Amount (tip),Amount (tax),Amount (net),Amount (fee),Tax Rate,Tax Exempt,Funding Source,Destination,Beginning Balance,Ending Balance,Statement Period Venmo Fees,Terminal Location,Year to Date Venmo Fees,Disclaimer';
+  const us = (d) => d.slice(5, 7) + '/' + d.slice(8, 10) + '/' + d.slice(0, 4);
+  const csv2 = [HDR,
+    `"""${id(10)}""",${us(day(-6))},20:18:15,Payment,Complete,\u{1F4B8} to Columbia Gadget Works,Pat Example,Columbia Gadget Works,+ $1.00,0,0,$0.89,$0.11,0,FALSE,(None),Venmo balance,0,0,0,Venmo,0,(None)`,
+    `"""${id(11)}""",${us(day(-6))},22:02:56,Payment,Complete,Test,Columbia Gadget Works,Card Friend,- $1.00,0,0,0,0,0,FALSE,Mastercard *5857,(None),0,0,0,Venmo,0,(None)`,
+    ',,,,,,,,,,,,,,,,,$3.11,$4.00,$0.11,,$0.11,"In case of errors\n   (multi-line disclaimer)\n"',
+    'Account Statement - (@columbiagadgetworks) ,,,,,,,,,,,,,,,,,,,,,,'].join('\n');
+  assert.match(tick(['reconcile', 'upload', vmo, 'venmo-new.csv'], csv2), /1 transactions read/, 'the card-paid payment never touched the Venmo balance');
+  assert.equal(sql(`SELECT CONCAT(ROUND(begin_balance, 2), ' ', ROUND(end_balance, 2), ' ', end_date) FROM llx_onboarding_stmt_file WHERE fk_account = ${Number(vmo)} AND original = 'venmo-new.csv'`), `3.11 4.00 ${day(-6)}`);
+
+  step('a second $1 soda a few days after one from a statement is a payment of its own');
+  assert.match((await send({ payments: [{ id: id(12), date: day(-2), kind: 'in', amount: 1, name: 'Pat Example', note: '\u{1F4B8} to Columbia Gadget Works' }] })).result, /1 new payments/);
+  assert.deepEqual(sql(`SELECT status FROM llx_onboarding_stmt WHERE fk_account = ${Number(vmo)} AND ref = '${id(12)}' ORDER BY kind`).split('\n'), ['added', 'added'], 'it and its fee are entered, not set aside as copies of the earlier $1');
+
   step('silence is noticed');
   assert.match(tick(['venmo', 'daily']), /last report/);
   tick(['venmo', 'age', '3']);
