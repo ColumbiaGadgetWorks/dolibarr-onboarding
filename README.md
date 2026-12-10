@@ -1137,6 +1137,15 @@ With a **Voting channel ID** set as well, member votes (see Member votes) run on
   to confirm. A tiebreak comes as a list of the tied candidates to pick the winner from.
 - Ballots on Discord go out with the 15-minute job, at most 40 a run (5 when the vote panel
   is open), so a large roll takes a few runs; emails go out as before.
+- When only a member role may see the voting channel, set **Voter role ID** to that role. The
+  website then checks each voter has the role before making their thread; a voter without it
+  (or no longer in the server) is emailed instead, so nobody gets a ballot they cannot open.
+
+### Updating to 0.38.5
+
+Update the module from the setup page. If the voting channel is for one role only (members),
+put that role's ID in **Voter role ID** (Discord approvals). The website's Worker must have
+the matching change (it answers `no-role`); an older Worker ignores the setting.
 
 ### Updating to 0.34
 
