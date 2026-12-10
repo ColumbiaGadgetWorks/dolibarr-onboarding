@@ -260,7 +260,8 @@ ACCTVERIFY => 4900 Other income (account checks)
 			return array('rows' => array(), 'error' => $name.': could not be read ('.$e->getMessage().').');
 		}
 		$rows = self::readTable($table);
-		return array('rows' => $rows, 'error' => $rows ? '' : $name.': no transactions found. It needs a row of column names with a date and an amount (or withdrawals and deposits).');
+		$bal = self::venmoBalances($table, $rows);
+		return array('rows' => $rows, 'end' => $bal ? $bal['end'] : null, 'begin' => $bal ? $bal['begin'] : null, 'error' => $rows ? '' : $name.': no transactions found. It needs a row of column names with a date and an amount (or withdrawals and deposits).');
 	}
 
 	/**
@@ -480,6 +481,8 @@ ACCTVERIFY => 4900 Other income (account checks)
 			'status' => array('status', 'status friendly'),
 			'balance' => array('balance', 'ending balance', 'running balance'),
 			'impact' => array('balance impact'),
+			'funding' => array('funding source'),
+			'destination' => array('destination'),
 		);
 		$col = null;
 		$start = 0;
@@ -540,6 +543,15 @@ ACCTVERIFY => 4900 Other income (account checks)
 			if ($a === null || abs($a) < 0.005) {
 				continue;
 			}
+			// Venmo: a payment made with a card or bank, or one received straight into a bank,
+			// never touched the Venmo balance.
+			if (isset($col['funding'], $col['destination'])) {
+				$src = strtolower(trim((string) $cell($row, 'funding')));
+				$dst = strtolower(trim((string) $cell($row, 'destination')));
+				if (($a < 0 && !self::venmoBalance($src)) || ($a > 0 && !self::venmoBalance($dst))) {
+					continue;
+				}
+			}
 			$fee = self::amount($cell($row, 'fee'));
 			$fee = $fee === null ? 0.0 : (float) $fee;
 			// A fee is money out of the account, whatever sign the column uses.
@@ -573,10 +585,64 @@ ACCTVERIFY => 4900 Other income (account checks)
 					$labels[] = trim((string) $row[$j]);
 				}
 			}
-			$bal = self::amount($cell($row, 'balance'));
+			// Venmo's rows carry an Ending Balance of 0: its balances are on the summary row (venmoBalances()).
+			$bal = isset($col['funding'], $col['destination']) ? null : self::amount($cell($row, 'balance'));
 			$out[] = array('date' => $d, 'amount' => (float) $a, 'fee' => $fee, 'alts' => $alts, 'label' => dol_trunc(implode(' - ', $labels), 250, 'right', 'UTF-8', 1), 'ref' => dol_trunc(self::cleanRef($cell($row, 'ref')), 60, 'right', 'UTF-8', 1), 'hashref' => dol_trunc(trim((string) $cell($row, 'ref')), 60, 'right', 'UTF-8', 1), 'balance' => $bal);
 		}
 		return $out;
+	}
+
+	/**
+	 * @param string $s A Venmo statement's Funding Source or Destination, lower case
+	 * @return bool It is the Venmo balance itself (or none is named, as for a transfer to the bank)
+	 */
+	private static function venmoBalance($s)
+	{
+		return $s === '' || $s === '(none)' || strpos($s, 'venmo balance') !== false;
+	}
+
+	/**
+	 * A Venmo statement export ends with a summary row (no date) holding the
+	 * month's Beginning Balance and Ending Balance.
+	 *
+	 * @param array<int,array<int,mixed>> $table Rows of cells
+	 * @param array<int,array> $rows Its transactions, from readTable()
+	 * @return array{begin:array{date:string,balance:float},end:array{date:string,balance:float}}|null
+	 */
+	public static function venmoBalances($table, $rows)
+	{
+		if (!$rows) {
+			return null;
+		}
+		$bcol = $ecol = $dcol = null;
+		foreach ($table as $row) {
+			$norm = array_map(function ($c) {
+				return strtolower(trim((string) $c));
+			}, $row);
+			if ($bcol === null) {
+				$b = array_search('beginning balance', $norm, true);
+				$e = array_search('ending balance', $norm, true);
+				$d = array_search('date', $norm, true);
+				if ($b !== false && $e !== false && $d !== false && in_array('funding source', $norm, true)) {
+					list($bcol, $ecol, $dcol) = array($b, $e, $d);
+				}
+				continue;
+			}
+			if (trim((string) (isset($row[$dcol]) ? $row[$dcol] : '')) !== '') {
+				continue;
+			}
+			$begin = self::amount(isset($row[$bcol]) ? $row[$bcol] : '');
+			$end = self::amount(isset($row[$ecol]) ? $row[$ecol] : '');
+			if ($begin !== null && $end !== null && preg_match('/\d/', (string) $row[$bcol]) && preg_match('/\d/', (string) $row[$ecol])) {
+				$from = $to = $rows[0]['date'];
+				foreach ($rows as $r) {
+					$from = min($from, $r['date']);
+					$to = max($to, $r['date']);
+				}
+				return array('begin' => array('date' => date('Y-m-d', strtotime($from.' 12:00:00') - 86400), 'balance' => (float) $begin), 'end' => array('date' => $to, 'balance' => (float) $end));
+			}
+		}
+		return null;
 	}
 
 	// ---------------------------------------------------------------- storing
@@ -865,7 +931,7 @@ ACCTVERIFY => 4900 Other income (account checks)
 		$this->lumps($accountId, $user);
 		$this->transfers($accountId, $user);
 		$open = array();
-		$res = $this->db->query("SELECT rowid, fk_file, dateo, amount, alt_amount FROM ".$p."onboarding_stmt WHERE fk_account = ".((int) $accountId)." AND status = 'open' ORDER BY dateo, rowid");
+		$res = $this->db->query("SELECT rowid, fk_file, dateo, amount, alt_amount, ref FROM ".$p."onboarding_stmt WHERE fk_account = ".((int) $accountId)." AND status = 'open' ORDER BY dateo, rowid");
 		while ($res && ($o = $this->db->fetch_object($res))) {
 			$open[(int) $o->rowid] = $o;
 		}
@@ -902,18 +968,25 @@ ACCTVERIFY => 4900 Other income (account checks)
 				unset($free[$best[1]][$best[2]], $open[$id]);
 			}
 		}
-		// The same line from another upload, already matched.
+		// The same line from another upload, already matched. On an account fed by Venmo's
+		// emails, two lines with different Venmo transaction ids are two payments, however
+		// alike: a second $1 soda a few days after the first is not a copy of it.
+		$res = $this->db->query("SELECT rowid FROM ".$p."onboarding_stmt_file WHERE fk_account = ".((int) $accountId)." AND source = 'venmo' LIMIT 1");
+		$byId = $res && $this->db->fetch_object($res);
 		$taken = array();
 		foreach ($open as $id => $o) {
 			$in = implode(' OR ', array_map(function ($k) {
 				return 'ABS(amount - '.$k.') < 0.005';
 			}, $amounts($o)));
 			$d = substr((string) $o->dateo, 0, 10);
-			$sql = "SELECT rowid, fk_bank FROM ".$p."onboarding_stmt WHERE fk_account = ".((int) $accountId)." AND status IN ('matched', 'added') AND fk_file <> ".((int) $o->fk_file);
+			$sql = "SELECT rowid, fk_bank, ref FROM ".$p."onboarding_stmt WHERE fk_account = ".((int) $accountId)." AND status IN ('matched', 'added') AND fk_file <> ".((int) $o->fk_file);
 			$sql .= " AND (".$in.") AND dateo >= '".date('Y-m-d', strtotime($d.' 12:00:00') - $w * 86400)."' AND dateo <= '".date('Y-m-d', strtotime($d.' 12:00:00') + $w * 86400)."'";
 			$sql .= " ORDER BY ABS(DATEDIFF(dateo, '".$d."')), rowid";
 			$res = $this->db->query($sql);
 			while ($res && ($t = $this->db->fetch_object($res))) {
+				if ($byId && self::otherVenmoId($o->ref, $t->ref)) {
+					continue;
+				}
 				if (!isset($taken[(int) $t->rowid])) {
 					$taken[(int) $t->rowid] = true;
 					$this->db->query("UPDATE ".$p."onboarding_stmt SET status = 'ignored', note = 'duplicate', fk_bank = ".($t->fk_bank ? (int) $t->fk_bank : 'NULL')." WHERE rowid = ".((int) $id));
@@ -921,6 +994,18 @@ ACCTVERIFY => 4900 Other income (account checks)
 				}
 			}
 		}
+	}
+
+	/**
+	 * @param string|null $a A statement line's transaction id
+	 * @param string|null $b Another's
+	 * @return bool Both are Venmo transaction ids (long numbers), and not the same one
+	 */
+	private static function otherVenmoId($a, $b)
+	{
+		$a = trim((string) $a);
+		$b = trim((string) $b);
+		return $a !== $b && preg_match('/^\d{12,30}$/', $a) && preg_match('/^\d{12,30}$/', $b);
 	}
 
 	/**
