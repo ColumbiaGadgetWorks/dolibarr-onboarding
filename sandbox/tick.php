@@ -23,6 +23,7 @@
  *   php tick.php tab setup WAREHOUSE CAMPAIGN | product REF LABEL PRICE TAGGED | restock PRODUCT QTY | stock PRODUCT | age ROW SECONDS | balance MEMBER | welcome | unmatched | assign ROW MEMBER | adjust MEMBER AMOUNT NOTE | status MEMBER 0|1 | daily
  *   php tick.php purchase const NAME VALUE | roletags | tag EMAIL ROLE | untag EMAIL ROLE | member EMAIL CODE FIRST LAST | budget ZONE AMOUNT | bank LABEL | pay ID ACCOUNT | link ID EMAIL ACTION | show ID
  *                         | login EMAIL (a Dolibarr login linked to that member) | handle ID VALUE | task ID
+ *   php tick.php access tables | fields | save JSON [ID] | services | delete ID | grant MEMBER SERVICE | revoke MEMBER SERVICE pause|remove [REASON] | grants MEMBER | log [MEMBER] | fake
  */
 
 if (php_sapi_name() !== 'cli') {
@@ -998,6 +999,57 @@ if ($job == 'daily') {
 			}
 		}
 		echo json_encode($out)."\n";
+	}
+} elseif ($job == 'access') {
+	// Access requests (e2e-access.mjs): access tables | fields | save JSON [ID] | services | delete ID
+	// | grant MEMBER SERVICE | revoke MEMBER SERVICE pause|remove [REASON] | grants MEMBER | log [MEMBER] | fake
+	dol_include_once('/onboarding/class/access.class.php');
+	$ac = new OnboardingAccess($db);
+	$what = isset($argv[2]) ? $argv[2] : '';
+	if ($what == 'tables') {
+		$out = array();
+		foreach (array('service', 'request', 'grant', 'log') as $t) {
+			$res = $db->query("SHOW TABLES LIKE '".$db->escape($db->prefix().'onboarding_access_'.$t)."'");
+			$out[$t] = $res && $db->num_rows($res) > 0;
+		}
+		echo json_encode($out)."
+";
+	} elseif ($what == 'fields') {
+		require_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
+		$ef = new ExtraFields($db);
+		$ef->fetch_name_optionals_label('adherent', true);
+		$out = array();
+		foreach (array('github_username', 'tailscale_login') as $f) {
+			$out[$f] = isset($ef->attributes['adherent']['label'][$f]) ? $ef->attributes['adherent']['enabled'][$f] : null;
+		}
+		echo json_encode($out)."
+";
+	} elseif ($what == 'save') {
+		$in = json_decode($argv[3], true);
+		echo json_encode($ac->saveService(is_array($in) ? $in : array(), $user, isset($argv[4]) ? (int) $argv[4] : 0))."
+";
+	} elseif ($what == 'services') {
+		echo json_encode($ac->services())."
+";
+	} elseif ($what == 'delete') {
+		echo json_encode($ac->deleteService((int) $argv[3], $user))."
+";
+	} elseif ($what == 'grant') {
+		echo json_encode($ac->grant((int) $argv[3], $argv[4], $user))."
+";
+	} elseif ($what == 'revoke') {
+		echo json_encode($ac->revoke((int) $argv[3], $argv[4], $argv[5], $user, isset($argv[6]) ? $argv[6] : 'admin'))."
+";
+	} elseif ($what == 'grants') {
+		echo json_encode($ac->grants(array('fk_adherent' => (int) $argv[3])))."
+";
+	} elseif ($what == 'log') {
+		echo json_encode($ac->logRows(array('fk_adherent' => isset($argv[3]) ? (int) $argv[3] : 0), 200))."
+";
+	} elseif ($what == 'fake') {
+		dol_include_once('/onboarding/class/provisioner/fake.class.php');
+		echo json_encode((new OnboardingProvisionerFake($db))->state())."
+";
 	}
 } else {
 	fwrite(STDERR, "Usage: php tick.php daily [days] | sync | dump EMAIL | connect [URL] | import [go] < sheet | emails [go] < list | contact EMAIL | unsubscribe EMAIL | training ...\n");

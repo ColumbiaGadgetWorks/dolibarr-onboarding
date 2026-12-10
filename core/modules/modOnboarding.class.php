@@ -27,7 +27,7 @@ class modOnboarding extends DolibarrModules
 		$this->descriptionlong = $this->description;
 		$this->editor_name = 'Columbia Gadget Works';
 		$this->editor_url = 'https://columbiagadgetworks.org';
-		$this->version = '0.35.2';
+		$this->version = '0.36.0';
 		$this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
 		$this->picto = 'members';
 		// mail: email approval may hold any email Dolibarr sends (class/actions_onboarding.class.php).
@@ -438,6 +438,21 @@ class modOnboarding extends DolibarrModules
 			'target' => '',
 			'user' => 0,
 		);
+		// Access requests (class/access.class.php): only while turned on in setup.
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=members,fk_leftmenu=onboarding',
+			'type' => 'left',
+			'titre' => 'Access services',
+			'mainmenu' => 'members',
+			'leftmenu' => 'onboarding_access',
+			'url' => '/onboarding/access-services.php',
+			'langs' => 'onboarding@onboarding',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("onboarding") && getDolGlobalInt("ONBOARDING_ACCESS")',
+			'perms' => '$user->admin',
+			'target' => '',
+			'user' => 0,
+		);
 		$this->menu[$r++] = array(
 			'fk_menu' => 'fk_mainmenu=members,fk_leftmenu=onboarding',
 			'type' => 'left',
@@ -520,7 +535,7 @@ class modOnboarding extends DolibarrModules
 		foreach ($this->menu as $m) {
 			if ($m['fk_menu'] == 'fk_mainmenu=members,fk_leftmenu=onboarding') {
 				$sep = strpos($m['url'], '?') === false ? '?' : '&';
-				$cgw[] = array('cgw_'.$m['leftmenu'], 'cgw_onboarding', $m['titre'], $m['url'].$sep.'mainmenu=cgw&leftmenu=cgw_onboarding', $m['perms'], '');
+				$cgw[] = array('cgw_'.$m['leftmenu'], 'cgw_onboarding', $m['titre'], $m['url'].$sep.'mainmenu=cgw&leftmenu=cgw_onboarding', $m['perms'], '', $m['leftmenu'] == 'onboarding_access' ? $m['enabled'] : 'isModEnabled("onboarding")');
 			}
 		}
 		$cgw[] = array('cgw_deadlines', 'cgw_onboarding', 'Deadline reminders', '/onboarding/deadlines.php?mainmenu=cgw&leftmenu=cgw_onboarding', 'isModEnabled("project") && $user->hasRight("projet", "lire")', '');
@@ -536,7 +551,7 @@ class modOnboarding extends DolibarrModules
 				'url' => $c[3],
 				'langs' => 'onboarding@onboarding',
 				'position' => 2000 + $r,
-				'enabled' => 'isModEnabled("onboarding")',
+				'enabled' => isset($c[6]) ? $c[6] : 'isModEnabled("onboarding")',
 				'perms' => $c[4],
 				'target' => '',
 				'user' => 0,
@@ -591,6 +606,9 @@ class modOnboarding extends DolibarrModules
 		// Discord approvals: the member card's Discord user ID.
 		dol_include_once('/onboarding/class/discord.class.php');
 		OnboardingDiscord::installFields($this->db);
+		// Access requests: the GitHub username and Tailscale login fields (hidden while turned off).
+		dol_include_once('/onboarding/class/access.class.php');
+		OnboardingAccess::installFields($this->db);
 		$booking = new OnboardingBooking($this->db);
 		$booking->installSample();
 		// Member tab: the product tag, and the starting credit for every active member.

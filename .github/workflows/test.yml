@@ -96,6 +96,8 @@ jobs:
         run: node e2e-freeclass.mjs
       - name: Member votes on Discord
         run: node e2e-vote-discord.mjs
+      - name: Access requests (catalogue, fake provisioner, log)
+        run: node e2e-access.mjs
       - name: Staff pages render
         run: bash smoke-pages.sh
       - name: Logs

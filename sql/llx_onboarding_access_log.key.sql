@@ -1,0 +1,3 @@
+ALTER TABLE llx_onboarding_access_log ADD INDEX idx_onboarding_access_log_member(fk_adherent);
+ALTER TABLE llx_onboarding_access_log ADD INDEX idx_onboarding_access_log_service(fk_service);
+ALTER TABLE llx_onboarding_access_log ADD INDEX idx_onboarding_access_log_date(datec);
