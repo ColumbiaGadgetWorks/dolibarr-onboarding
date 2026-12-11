@@ -25,6 +25,8 @@
  *                         | login EMAIL (a Dolibarr login linked to that member) | handle ID VALUE | task ID
  *   php tick.php gbbank account REF | entries REF | tx TXID | catchup DAYS_AGO [dry] | typed REF DAYS_AGO AMOUNT LABEL | balance REF | feed REF
  *   php tick.php access tables | fields | save JSON [ID] | services | delete ID | grant MEMBER SERVICE | revoke MEMBER SERVICE pause|remove [REASON] | grants MEMBER | log [MEMBER] | fake
+ *                       | check MEMBER SERVICE | prov TYPE GROUP grant|revoke|check|members [MEMBER] | authentiktest
+ *                       | keys | keysaved NAME [DAYS] | keyrotate NAME DATE | remind [DAYS]
  */
 
 if (php_sapi_name() !== 'cli') {
@@ -1097,6 +1099,48 @@ if ($job == 'daily') {
 	} elseif ($what == 'fake') {
 		dol_include_once('/onboarding/class/provisioner/fake.class.php');
 		echo json_encode((new OnboardingProvisionerFake($db))->state())."
+";
+	} elseif ($what == 'check') {
+		echo json_encode($ac->check((int) $argv[3], $argv[4]))."
+";
+	} elseif ($what == 'prov') {
+		// A provisioner called directly, past the catalogue's checks: prov TYPE GROUP grant|revoke|check|members [MEMBER]
+		$prov = $ac->provisioner($argv[3]);
+		$target = array('type' => $argv[3], 'group' => $argv[4]);
+		$m = isset($argv[6]) ? $ac->member((int) $argv[6]) : null;
+		if ($m) {
+			$m->external_id = '';
+		}
+		$op = $argv[5];
+		if ($op == 'members') {
+			$out = $prov->members($target);
+		} elseif ($op == 'check') {
+			$out = $prov->check($m, $target);
+		} else {
+			$out = $op == 'grant' ? $prov->grant($m, $target) : $prov->revoke($m, $target, 'remove');
+		}
+		echo json_encode($out)."
+";
+	} elseif ($what == 'authentiktest') {
+		dol_include_once('/onboarding/class/provisioner/authentik.class.php');
+		echo json_encode((new OnboardingProvisionerAuthentik($db))->test())."
+";
+	} elseif (in_array($what, array('keys', 'keysaved', 'keyrotate', 'remind'), true)) {
+		dol_include_once('/onboarding/class/keys.class.php');
+		if ($what == 'keysaved') {
+			OnboardingService::$now = dol_now() + ((int) (isset($argv[4]) ? $argv[4] : 0)) * 86400;
+			OnboardingKeys::saved($db, $argv[3]);
+		} elseif ($what == 'keyrotate') {
+			echo json_encode(OnboardingKeys::setRotate($db, $argv[3], $argv[4]))."
+";
+			exit(0);
+		} elseif ($what == 'remind') {
+			OnboardingService::$now = dol_now() + ((int) (isset($argv[3]) ? $argv[3] : 0)) * 86400;
+			echo json_encode(OnboardingKeys::remind($db, $svc))."
+";
+			exit(0);
+		}
+		echo json_encode(array('state' => OnboardingKeys::state(), 'rows' => OnboardingKeys::rows()))."
 ";
 	}
 } else {

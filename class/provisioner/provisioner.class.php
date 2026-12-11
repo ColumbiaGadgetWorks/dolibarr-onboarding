@@ -6,18 +6,21 @@
 /**
  * What a provisioner reports back from grant() and revoke().
  *
- * ok: it is done (or was already so). state: present or absent afterwards, or
- * unknown. external_id: the id the outside system knows the person by (authentik
- * pk, GitHub login), when it has one. retryable: a failure that may pass by itself
- * (a timeout, a 5xx), so the 15-minute job tries again; false means a person must
- * fix something first (no such user, a bad username). message: for the log and
- * for people.
+ * ok: it is done (or was already so). state: present or absent afterwards,
+ * invited (the person has no account yet and was sent an invitation that gives
+ * the access when they sign up), or unknown. external_id: the id the outside
+ * system knows the person by (authentik pk, GitHub login), when it has one.
+ * retryable: a failure that may pass by itself (a timeout, a 5xx), so the
+ * 15-minute job tries again; false means a person must fix something first (no
+ * such user, a bad username). message: for the log and for people. link: the
+ * invitation link when state is invited; it lets whoever holds it sign up, so it
+ * is shown to the person granting and never written to the log.
  */
 class OnboardingProvisionResult
 {
 	/** @var bool */
 	public $ok = false;
-	/** @var string present, absent or unknown */
+	/** @var string present, absent, invited or unknown */
 	public $state = 'unknown';
 	/** @var string */
 	public $external_id = '';
@@ -25,6 +28,20 @@ class OnboardingProvisionResult
 	public $retryable = false;
 	/** @var string */
 	public $message = '';
+	/** @var string */
+	public $link = '';
+
+	/**
+	 * @param string $link Invitation link
+	 * @param string $message What happened
+	 * @return OnboardingProvisionResult
+	 */
+	public static function invited($link, $message)
+	{
+		$r = self::done('invited', '', $message);
+		$r->link = (string) $link;
+		return $r;
+	}
 
 	/**
 	 * @param string $state present or absent

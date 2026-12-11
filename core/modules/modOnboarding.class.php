@@ -27,7 +27,7 @@ class modOnboarding extends DolibarrModules
 		$this->descriptionlong = $this->description;
 		$this->editor_name = 'Columbia Gadget Works';
 		$this->editor_url = 'https://columbiagadgetworks.org';
-		$this->version = '0.38.5';
+		$this->version = '0.39.0';
 		$this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
 		$this->picto = 'members';
 		// mail: email approval may hold any email Dolibarr sends (class/actions_onboarding.class.php).
@@ -68,6 +68,8 @@ class modOnboarding extends DolibarrModules
 		$this->tabs = array(
 			'member:+onbtraining:Training:onboarding@onboarding:$user->hasRight("onboarding", "training", "read"):/onboarding/member-training.php?id=__ID__',
 			'contact:+onbtraining:Training:onboarding@onboarding:$user->hasRight("onboarding", "training", "read"):/onboarding/member-training.php?contact=__ID__',
+			// Access requests: grant, pause, remove and check by hand (administrators, only while access requests are on).
+			'member:+onbaccess:Access:onboarding@onboarding:$user->admin && getDolGlobalInt("ONBOARDING_ACCESS"):/onboarding/member-access.php?id=__ID__',
 		);
 		$this->dictionaries = array();
 		$this->boxes = array();
