@@ -115,6 +115,17 @@ class OnboardingCron
 		// Keys Dolibarr holds that are due to be rotated (only while access requests are on).
 		dol_include_once('/onboarding/class/keys.class.php');
 		$this->output .= '; '.OnboardingKeys::remind($this->db, $svc);
+		// Access requests: warn and pause lapsed members, resume renewed ones, auto and role
+		// services (class/accessreconcile.class.php). A dry run until turned on in setup.
+		dol_include_once('/onboarding/class/accessreconcile.class.php');
+		try {
+			$this->output .= '; '.(new OnboardingAccessReconcile($this->db, $svc))->run();
+			$svc->alertClear('cron-access', 'The nightly access check runs cleanly again.');
+		} catch (Throwable $e) {
+			$this->error = $e->getMessage();
+			$svc->alert('cron-access', 'The nightly access check failed', 'The access step of "Onboarding: payment reminders, lapses and cleanup" stopped with: '.$e->getMessage()."\n\nNobody is being warned, paused or resumed until it runs cleanly.");
+			return 1;
+		}
 		// Free classes: put back calendar events someone changed by hand.
 		dol_include_once('/onboarding/class/freeclass.class.php');
 		try {
@@ -167,6 +178,15 @@ class OnboardingCron
 			return 1;
 		}
 		$booking->svc->alertClear('cron-freeclasses', 'The free class job runs cleanly again.');
+		// Access grants that failed (authentik down, say) are tried again.
+		dol_include_once('/onboarding/class/accessreconcile.class.php');
+		if (OnboardingAccess::enabled()) {
+			try {
+				$this->output .= '; '.(new OnboardingAccessReconcile($this->db, $booking->svc))->retry();
+			} catch (Throwable $e) {
+				dol_syslog('Onboarding: access retries failed: '.$e->getMessage(), LOG_WARNING);
+			}
+		}
 		// Discord questions settled some other way (an email link, a page in Dolibarr) lose their buttons.
 		dol_include_once('/onboarding/class/discord.class.php');
 		if (OnboardingDiscord::on()) {

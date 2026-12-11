@@ -1121,6 +1121,56 @@ if ($job == 'daily') {
 		}
 		echo json_encode($out)."
 ";
+	} elseif (in_array($what, array('link', 'memberlink', 'approverlink', 'submit', 'decide', 'cancel', 'requests', 'catalogue', 'approvers'), true)) {
+		// Phase 3: link EMAIL [IP] | memberlink MEMBER | approverlink REQUEST EMAIL ACTION | submit MEMBER SERVICE REASON
+		// | decide REQUEST EMAIL approve|reject [REASON] | cancel REQUEST MEMBER | requests MEMBER | catalogue MEMBER | approvers SERVICE EMAIL
+		dol_include_once('/onboarding/class/accessrequest.class.php');
+		$ar = new OnboardingAccessRequest($db, $svc);
+		if ($what == 'link') {
+			$out = $ar->sendLink($argv[3], isset($argv[4]) ? $argv[4] : '');
+		} elseif ($what == 'memberlink') {
+			$out = $ar->memberLink((int) $argv[3]);
+		} elseif ($what == 'approverlink') {
+			$out = $ar->approverLink((int) $argv[3], $argv[4], $argv[5]);
+		} elseif ($what == 'submit') {
+			$out = $ar->submit((int) $argv[3], $argv[4], $argv[5], '127.0.0.1');
+		} elseif ($what == 'decide') {
+			$out = $ar->decide((int) $argv[3], $argv[4], $argv[5], isset($argv[6]) ? $argv[6] : '');
+		} elseif ($what == 'cancel') {
+			$out = $ar->cancel((int) $argv[3], (int) $argv[4]);
+		} elseif ($what == 'requests') {
+			$out = $ar->requests(array('fk_adherent' => (int) $argv[3]));
+		} elseif ($what == 'approvers') {
+			$out = $ar->approvers($ar->ac->service($argv[3]), $argv[4]);
+		} else {
+			$out = $ar->catalogue((int) $argv[3]);
+		}
+		echo json_encode($out)."\n";
+	} elseif (in_array($what, array('nightly', 'plan', 'import', 'retry', 'report', 'datefin'), true)) {
+		// Phases 5 and 6: nightly [DAYS] [force] | plan [DAYS] | import [go] | retry | report | datefin MEMBER DAYS
+		// DAYS moves the clock forward, as the daily job would see it then.
+		dol_include_once('/onboarding/class/accessreconcile.class.php');
+		$rec = new OnboardingAccessReconcile($db, $svc);
+		if ($what == 'datefin') {
+			$db->query("UPDATE ".$db->prefix()."adherent SET datefin = '".$db->idate(dol_now() + ((int) $argv[4]) * 86400)."' WHERE rowid = ".((int) $argv[3]));
+			echo json_encode(array('ok' => true))."\n";
+			exit(0);
+		}
+		if (in_array($what, array('nightly', 'plan'), true) && isset($argv[3])) {
+			OnboardingService::$now = dol_now() + ((int) $argv[3]) * 86400;
+		}
+		if ($what == 'nightly') {
+			$out = array('summary' => $rec->run(isset($argv[4]) && $argv[4] == 'force'), 'report' => OnboardingAccessReconcile::report());
+		} elseif ($what == 'plan') {
+			$out = $rec->plan();
+		} elseif ($what == 'import') {
+			$out = $rec->import(isset($argv[3]) && $argv[3] == 'go', 'sandbox');
+		} elseif ($what == 'retry') {
+			$out = $rec->retry();
+		} else {
+			$out = OnboardingAccessReconcile::report();
+		}
+		echo json_encode($out)."\n";
 	} elseif ($what == 'authentiktest') {
 		dol_include_once('/onboarding/class/provisioner/authentik.class.php');
 		echo json_encode((new OnboardingProvisionerAuthentik($db))->test())."

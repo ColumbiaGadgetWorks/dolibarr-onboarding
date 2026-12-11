@@ -54,10 +54,27 @@ if ($action == 'delete') {
 	exit;
 }
 
+// The nightly check (class/accessreconcile.class.php): import who already has access, run it now.
+$imported = null;
+if (in_array($action, array('import', 'importgo', 'runnow', 'runforce'), true) && $_SERVER['REQUEST_METHOD'] === 'POST') {
+	dol_include_once('/onboarding/class/accessreconcile.class.php');
+	$rec = new OnboardingAccessReconcile($db);
+	if ($action == 'import' || $action == 'importgo') {
+		$imported = $rec->import($action == 'importgo', $user);
+		if ($action == 'importgo') {
+			setEventMessages('Imported '.count($imported['added']).' grants.', null, 'mesgs');
+		}
+	} else {
+		setEventMessages($rec->run($action == 'runforce'), null, 'mesgs');
+		header('Location: '.$_SERVER['PHP_SELF'].'#nightly');
+		exit;
+	}
+}
+
 $hidden = '<input type="hidden" name="token" value="'.newToken().'">';
 llxHeader('', 'Access services');
-print load_fiche_titre('Access services', '<a class="butAction" href="'.dol_buildpath('/onboarding/access-log.php', 1).'">Log</a><a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=edit">New service</a>', 'members');
-print '<p class="opacitymedium">What members can be given access to, and how. Each service gives one or more targets (an authentik group, a GitHub team...) together, so one approval grants them all. Members cannot ask for anything yet: requests come in a later version.</p>';
+print load_fiche_titre('Access services', '<a class="butAction" href="'.dol_buildpath('/onboarding/access-requests.php', 1).'">Requests</a><a class="butAction" href="'.dol_buildpath('/onboarding/access-log.php', 1).'">Log</a><a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=edit">New service</a>', 'members');
+print '<p class="opacitymedium">What members can be given access to, and how. Each service gives one or more targets (an authentik group, a GitHub team...) together, so one approval grants them all. Members ask for the services on request on <a href="'.dol_escape_htmltag(dol_buildpath('/onboarding/public/access.php', 2)).'" target="_blank" rel="noopener">the request page</a>.</p>';
 
 $counts = array();
 $resql = $db->query("SELECT fk_service, status, COUNT(*) AS n FROM ".$db->prefix()."onboarding_access_grant WHERE entity = ".((int) $conf->entity)." GROUP BY fk_service, status");
@@ -89,6 +106,38 @@ if (!$services) {
 	print '<tr><td colspan="7"><span class="opacitymedium">No services yet. Press New service.</span></td></tr>';
 }
 print '</table></div>';
+
+// ---------------------------------------------------------------- the nightly check
+dol_include_once('/onboarding/class/accessreconcile.class.php');
+$rep = OnboardingAccessReconcile::report();
+print '<br>'.load_fiche_titre('Nightly check', '', '');
+print '<div id="nightly"><p class="opacitymedium">Every night it warns members who stopped meeting a service\'s requirements (dues unpaid past the '.OnboardingAccessReconcile::grace().'-day grace), pauses them '.OnboardingAccessReconcile::WARN_DAYS.' days later, resumes them when they renew, removes what was paused for '.OnboardingAccessReconcile::REMOVE_DAYS.' days, and gives the automatic and role services. '
+	.(OnboardingAccessReconcile::live() ? '<strong>It acts.</strong>' : '<strong>Dry run</strong>: it changes nothing and emails the security owners what it would do (setup, Nightly access check acts).')
+	.' It stops by itself if more than '.OnboardingAccessReconcile::BREAKER_MAX.' would be paused or removed at once.</p>';
+if ($rep) {
+	print '<p>Last run: '.dol_print_date((int) $rep['at'], 'dayhour', 'tzuserrel').($rep['live'] ? '' : ' (dry run)').'.'.($rep['stopped'] !== '' ? ' <span class="error">Stopped: '.dol_escape_htmltag($rep['stopped']).'</span>' : '').($rep['skipped'] !== '' ? ' '.dol_escape_htmltag($rep['skipped']) : '').'</p>';
+	print '<pre class="small" data-report>'.dol_escape_htmltag(OnboardingAccessReconcile::describe($rep['actions'])).'</pre>';
+	if (!empty($rep['drift'])) {
+		print '<p>authentik groups that differ from the grants (only reported):</p><pre class="small" data-drift>'.dol_escape_htmltag('- '.implode("\n- ", $rep['drift'])).'</pre>';
+	}
+}
+print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'#nightly" class="inline-block">'.$hidden.'<button class="button smallpaddingimp" name="action" value="runnow">Run it now</button></form> ';
+if ($rep && $rep['stopped'] !== '') {
+	print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'#nightly" class="inline-block" onsubmit="return confirm(\'Pause and remove all of them now?\');">'.$hidden.'<button class="button smallpaddingimp butActionDelete" name="action" value="runforce">Run it past the limit, once</button></form> ';
+}
+print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'#nightly" class="inline-block">'.$hidden.'<button class="button smallpaddingimp" name="action" value="import">Import who is already in the groups</button></form></div>';
+if ($imported !== null) {
+	print '<div class="info" data-import><p>'.($action == 'importgo' ? 'Imported' : 'Would import').' '.count($imported['added']).' (already recorded: '.((int) $imported['have']).').</p>';
+	foreach (array('added' => 'To record', 'unmatched' => 'On no member card (left alone: match the email on a card, then import again)', 'errors' => 'Could not read') as $k => $label) {
+		if ($imported[$k]) {
+			print '<p>'.$label.':</p><pre class="small">'.dol_escape_htmltag(implode("\n", $imported[$k])).'</pre>';
+		}
+	}
+	if ($action == 'import' && $imported['added']) {
+		print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'#nightly">'.$hidden.'<button class="button smallpaddingimp" name="action" value="importgo">Record them</button></form>';
+	}
+	print '</div>';
+}
 
 if ($action == 'edit') {
 	$s = isset($typed) ? $typed : ($id ? $ac->service($id) : null);

@@ -76,6 +76,7 @@ class OnboardingDiscord
 		'vote' => array('/onboarding/class/vote.class.php', 'OnboardingVote'),
 		'vstep' => array('/onboarding/class/vote.class.php', 'OnboardingVote'),
 		'vtie' => array('/onboarding/class/vote.class.php', 'OnboardingVote'),
+		'access' => array('/onboarding/class/accessrequest.class.php', 'OnboardingAccessRequest'),
 	);
 
 	/** Kinds whose thread holds a series of messages: it stays open after a press. */

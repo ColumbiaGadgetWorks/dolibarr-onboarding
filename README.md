@@ -184,7 +184,7 @@ requests the sandbox runs the Dolibarr release the TrueNAS runs (`.github/scan-i
 the weekly run adds `latest` and 19.0.4. `sandbox/e2e.mjs` runs first in each group: signup, drawn signatures, payment, duplicate webhooks, a missed webhook caught by
 the sync, cancellation, reminders, lapse, rejoining, cleanup of abandoned signups, the
 Connect Givebutter button, the legacy import, and the deadline reminders (weekly reminders,
-escalation, the mark-complete link, next year's copy). `sandbox/e2e-training.mjs` walks training bookings: a tool and trainer, new, non-member, member and under-18 trainees, signing, holds, payments matched after Givebutter's fee, the trainer's and trainee's email buttons, refunds, no-shows, unconfirmed sessions, closed days, free trainings, a group class, the masked lookup and a new waiver version. `sandbox/e2e-vote.mjs` runs a member vote from the officers' email links: notice, running for seats, floor nominations, opening at the meeting, the 30-day and full-member rules, the secret ballot, resending a ballot, counting with quorum, two-thirds and a tiebreak, GitHub tagging and posting (on a fake GitHub), a practice vote and the reminder schedule. `sandbox/e2e-filing.mjs` runs a yearly filing from the treasurer's email links: the start day, weekly reminders, uploads sorted by month, a reconciled month, marking a report none, All uploaded, the 990-N values and gross receipts, the board's escalation, the questions box, and both filings done. `sandbox/e2e-reconcile.mjs` reconciles a bank export with junk above the columns, a card export with the signs reversed, PayPal-style payments with fees, OFX, refused files, a person's decisions, and the PayPal account from the fake PayPal. `sandbox/e2e-spot.mjs` runs on-the-spot trainings: the trainer's link (only for a trainer trained on the tool), the refusals, a trainee saying no, three at most, someone new signing and paying, a member at the member price, the trainer recording it or saying it did not happen, and a request expiring. `sandbox/e2e-plaid.mjs` connects a bank on a fake Plaid, feeds its accounts, reads transactions into reconciling (matched, pending, taken back), handles the bank wanting the login again, and disconnects. `sandbox/e2e-security.mjs` disables the logins of an officer who loses the tag and a member whose membership ends (after a warning, and not when put right in time), deletes bank data past 7 years, and runs the yearly access review from its email to its done link. `sandbox/e2e-access.mjs` checks access requests stay hidden while off, then edits the Access services catalogue through its page (new, edit, refused input, delete), gives and takes a service through the fake provisioner (pause, resume, remove, a failure) and reads the log. `sandbox/e2e-authentik.mjs` runs the authentik provisioner against a fake authentik (`sandbox/mock-authentik.js`): the connection check, adding once, pause, resume and remove, finding someone again by the stored id, invitations for someone with no account (reused, then one carrying two groups, never logged, then signing up), `cgw-admin`/`cgw-board` and unlisted groups refused before any call, authentik's 403, a retryable 503, a refused token, the member card's Access tab, and the keys' rotate-by dates and weekly reminders. `sandbox/e2e-givebutter-bank.mjs` enters Givebutter payments on a bank account: dues linked to the member and subscription, a fee the payer covered, a donation, a training fee and a tab top-up on their accounts, no double entries from the webhook and the sync, an entry typed in by hand used instead of a new one, the catch-up (preview, claiming older entries, entering what was missed), a Givebutter export that only ticks them off, a refund and a partial refund, and the daily Givebutter reconciling (payments, the refund and typed-in interest; a payout into the wallet is not a line). CI also checks that the staff pages render
+escalation, the mark-complete link, next year's copy). `sandbox/e2e-training.mjs` walks training bookings: a tool and trainer, new, non-member, member and under-18 trainees, signing, holds, payments matched after Givebutter's fee, the trainer's and trainee's email buttons, refunds, no-shows, unconfirmed sessions, closed days, free trainings, a group class, the masked lookup and a new waiver version. `sandbox/e2e-vote.mjs` runs a member vote from the officers' email links: notice, running for seats, floor nominations, opening at the meeting, the 30-day and full-member rules, the secret ballot, resending a ballot, counting with quorum, two-thirds and a tiebreak, GitHub tagging and posting (on a fake GitHub), a practice vote and the reminder schedule. `sandbox/e2e-filing.mjs` runs a yearly filing from the treasurer's email links: the start day, weekly reminders, uploads sorted by month, a reconciled month, marking a report none, All uploaded, the 990-N values and gross receipts, the board's escalation, the questions box, and both filings done. `sandbox/e2e-reconcile.mjs` reconciles a bank export with junk above the columns, a card export with the signs reversed, PayPal-style payments with fees, OFX, refused files, a person's decisions, and the PayPal account from the fake PayPal. `sandbox/e2e-spot.mjs` runs on-the-spot trainings: the trainer's link (only for a trainer trained on the tool), the refusals, a trainee saying no, three at most, someone new signing and paying, a member at the member price, the trainer recording it or saying it did not happen, and a request expiring. `sandbox/e2e-plaid.mjs` connects a bank on a fake Plaid, feeds its accounts, reads transactions into reconciling (matched, pending, taken back), handles the bank wanting the login again, and disconnects. `sandbox/e2e-security.mjs` disables the logins of an officer who loses the tag and a member whose membership ends (after a warning, and not when put right in time), deletes bank data past 7 years, and runs the yearly access review from its email to its done link. `sandbox/e2e-access.mjs` checks access requests stay hidden while off, then edits the Access services catalogue through its page (new, edit, refused input, delete), gives and takes a service through the fake provisioner (pause, resume, remove, a failure) and reads the log. `sandbox/e2e-authentik.mjs` runs the authentik provisioner against a fake authentik (`sandbox/mock-authentik.js`): the connection check, adding once, pause, resume and remove, finding someone again by the stored id, invitations for someone with no account (reused, then one carrying two groups, never logged, then signing up), `cgw-admin`/`cgw-board` and unlisted groups refused before any call, authentik's 403, a retryable 503, a refused token, the member card's Access tab, and the keys' rotate-by dates and weekly reminders. `sandbox/e2e-access-requests.mjs` asks for access through the request page (a link only to a member card, the same answer for any email, the limits), approves by email link (opening decides nothing), with two approvals, by an administrator and on Discord, rejects with a reason, refuses deciding your own request and a lapsed member asking, withdraws, retries a grant that failed, imports a group's members, and runs the nightly check: dry run, warn, renew in time, the circuit breaker, pause, resume on renewal, removal after 90 days, a stale sync, and automatic and role services. `sandbox/e2e-givebutter-bank.mjs` enters Givebutter payments on a bank account: dues linked to the member and subscription, a fee the payer covered, a donation, a training fee and a tab top-up on their accounts, no double entries from the webhook and the sync, an entry typed in by hand used instead of a new one, the catch-up (preview, claiming older entries, entering what was missed), a Givebutter export that only ticks them off, a refund and a partial refund, and the daily Givebutter reconciling (payments, the refund and typed-in interest; a payout into the wallet is not a line). CI also checks that the staff pages render
 and runs a signup through the real website.
 
 ## Training
@@ -1209,10 +1209,10 @@ the **Discord user ID** member field are only set up when the module is enabled.
 
 ## Access requests
 
-Not ready for members yet: this is the first part of letting members ask for access to CGW
-services (authentik groups first; later GitHub teams, Vaultwarden and Tailscale), decided by
-the role-tag holders. Everything is behind the setting **Access requests** (setup page),
-**off** by default. While it is off nothing new shows and nothing runs.
+Members ask for access to CGW services (authentik groups first; later GitHub teams,
+Vaultwarden and Tailscale), decided by the role-tag holders, and lose it again when their
+membership lapses. Everything is behind the setting **Access requests** (setup page), **off** by
+default. While it is off nothing new shows and nothing runs.
 
 Turned on, administrators get **Members → Onboarding → Access services**:
 
@@ -1229,8 +1229,7 @@ Member cards get **GitHub username** and **Tailscale login** fields, shown only 
 setting is on.
 
 Grants go through a provisioner per target type (`class/provisioner/`, the
-`OnboardingProvisioner` interface): `authentik` (below) and the sandbox's fake one. The
-members' request page, Discord approvals and the nightly check come next.
+`OnboardingProvisioner` interface): `authentik` (below) and the sandbox's fake one.
 
 Member cards get an **Access** tab (administrators): each service in use, what the member
 holds of it, and **Grant**, **Pause**, **Remove** and **Check** by hand. Every step goes to the
@@ -1263,6 +1262,55 @@ token**).
   and whether the groups and the sign-up flow exist, and changes nothing. It also works while
   Access requests is off, so the token can be tried first.
 
+### Members asking, approvers deciding
+
+- The request page is `/custom/onboarding/public/access.php` on the Dolibarr address (no login;
+  link it from the website). A member types their email; if it is on a member card, a link is
+  mailed to that address. It works for 24 hours. The page answers the same for any email, and
+  allows 3 links a day per email and 10 an hour per address. The website can ask for the link
+  too (`api.php?action=accesslink`, `{email, ip}`), behind its own Turnstile.
+- The link shows the services **on request** that are in use, which ones the member may ask for
+  (what the service requires: paid-up membership, a role tag, a training), and what they
+  already hold or asked for. They say why and press **Ask for it**, or withdraw a request.
+- The approvers are the members holding one of the service's **approver roles**, else the
+  security owners (setup, Security). Nobody decides their own request. Each approver is asked
+  on Discord when they are on it (Approve, Reject with a reason), else by email with Approve
+  and Reject links; opening a link decides nothing, its button does. Administrators can decide
+  on **Members → Onboarding → Access services → Requests** too.
+- One rejection ends it, and the member gets the reason. Once enough have approved (the
+  service's approvals needed, at most the number of approvers) every target is given and the
+  member is told, with the sign-up link when they had no authentik account yet.
+- A grant that fails (authentik down) is tried again every 15 minutes, 5 times, then the
+  administrators are alerted; the member gets an email once it works.
+
+### The nightly check
+
+A step of the daily job. For every grant:
+
+- A member who stops meeting a service's requirements (dues unpaid past the 30-day grace, the
+  same setting as the dues reminders) is warned by email, and paused 3 days later unless they
+  renewed. Paused for a lapse, it comes back by itself the night after they renew. Paused by an
+  administrator, it does not.
+- Paused for more than 90 days (not by an administrator): removed.
+- Invited: active once the account exists.
+- **Automatic** services are given to every member who meets their requirements (25 a night at
+  most), with the sign-up link mailed to anyone without an account. **Follows a role** services
+  (requires `role:<tag>`) are given with the role and removed, without a warning, when the tag
+  is taken away.
+- Protected services are never paused or removed.
+
+It starts as a **dry run**: it changes nothing and emails the security owners what it would do
+(only when that changes), together with any authentik group whose members differ from the
+grants (drift, only ever reported). Turn on **Nightly access check acts** in setup once those
+emails look right. Even then it stops, alerts and changes nothing if more than 3 pauses or
+removals (or more than 15% of the active grants) would happen in one night; an administrator
+can then run it past the limit once from **Access services → Nightly check**. While the
+Givebutter or PayPal sync is more than two days old nobody is warned or paused.
+
+**Import who is already in the groups** (same place) records as grants the people already in
+each service's groups, so the nightly check knows them; it shows what it would record first,
+and lists group members on no member card. Nothing changes in authentik.
+
 ### Keys Dolibarr holds
 
 While Access requests is on, the setup page lists every key it holds (the authentik token,
@@ -1271,6 +1319,16 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 (rotate by a year later); the date can be changed there, and an empty date means no reminder.
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
+
+### Updating to 0.40
+
+Update the module from the setup page. Nothing changes until **Access requests** is on. To start:
+
+1. Make the services in **Access services** (for example `cgw-member`, automatic, requires
+   `["membership"]`), and press **Import who is already in the groups**, then **Record them**.
+2. Turn **Access requests** on, leaving **Nightly access check acts** off, and link the request
+   page from the website.
+3. Read the dry-run emails for a couple of weeks, then turn **Nightly access check acts** on.
 
 ### Updating to 0.39
 
