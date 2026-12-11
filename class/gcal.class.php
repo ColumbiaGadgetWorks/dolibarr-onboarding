@@ -76,17 +76,12 @@ class OnboardingGcal
 		// A web app answers a POST with a redirect to where the answer waits, to be
 		// fetched with a GET. Dolibarr's own redirect handling would POST again, so
 		// the redirect is followed here.
-		$r = getURLContent(getDolGlobalString('ONBOARDING_GCAL_SCRIPT_URL'), 'POSTALREADYFORMATED', $req, 0, array('Content-Type: application/json', 'Accept: application/json'), array('http', 'https'), 2);
-		if (!empty($r['curl_error_msg']) && preg_match('/numeric address|could not be resolved|bad hostname/i', (string) $r['curl_error_msg'])) {
-			// Nothing was sent: Dolibarr's own address check failed, as it does now and
-			// then when a DNS answer is missing ("Host is a numeric address", fixed in
-			// Dolibarr after 24.0.4). Once more, a moment later.
-			sleep(2);
-			$r = getURLContent(getDolGlobalString('ONBOARDING_GCAL_SCRIPT_URL'), 'POSTALREADYFORMATED', $req, 0, array('Content-Type: application/json', 'Accept: application/json'), array('http', 'https'), 2);
-		}
+		$url = getDolGlobalString('ONBOARDING_GCAL_SCRIPT_URL');
+		$r = self::fetch($url, 'POSTALREADYFORMATED', $req, 0, array('Content-Type: application/json', 'Accept: application/json'));
 		$code = isset($r['http_code']) ? (int) $r['http_code'] : 0;
 		if (in_array($code, array(301, 302, 303, 307), true) && !empty($r['redirect_url'])) {
-			$r = getURLContent((string) $r['redirect_url'], 'GET', '', 1, array('Accept: application/json'), array('http', 'https'), 2);
+			$url = (string) $r['redirect_url'];
+			$r = self::fetch($url, 'GET', '', 1, array('Accept: application/json'));
 			$code = isset($r['http_code']) ? (int) $r['http_code'] : 0;
 		}
 		$json = json_decode((string) (isset($r['content']) ? $r['content'] : ''), true);
@@ -99,11 +94,48 @@ class OnboardingGcal
 		}
 		if (is_array($json) && isset($json['ok'])) {
 			$this->error = 'Google Calendar '.$op.' failed'.($gcode ? ' ('.$gcode.')' : '').(!empty($json['message']) ? ': '.$json['message'] : '').'.';
+		} elseif (self::lookupFailed($r)) {
+			$this->error = 'The calendar script could not be reached: Dolibarr could not look up '.(string) parse_url($url, PHP_URL_HOST).' in DNS, three tries ('.$r['curl_error_msg'].'). Nothing was sent.';
 		} else {
 			$this->error = 'The calendar script did not answer (HTTP '.($code ?: '?').(!empty($r['curl_error_msg']) ? ', '.$r['curl_error_msg'] : '').'). Check its address on the setup page, and that it is deployed as a web app anyone can reach.';
 		}
 		dol_syslog('Onboarding: '.$this->error, LOG_WARNING);
 		return null;
+	}
+
+	/**
+	 * getURLContent(), tried again when the host could not be looked up in DNS.
+	 * Dolibarr 24.0.4 looks it up itself before anything is sent and calls a missed
+	 * answer "Host is a numeric address that is not allowed"; older versions leave
+	 * it to curl ("Could not resolve host") or say "not a valid IP format". Nothing
+	 * was sent, so trying again is safe.
+	 *
+	 * @param string $url Address
+	 * @param string $method GET or POSTALREADYFORMATED
+	 * @param string $data Body
+	 * @param int $follow Follow redirects
+	 * @param string[] $headers Headers
+	 * @return array<string,mixed> As getURLContent() gives it
+	 */
+	private static function fetch($url, $method, $data, $follow, $headers)
+	{
+		$waits = array(2, 5);
+		while (true) {
+			$r = getURLContent($url, $method, $data, $follow, $headers, array('http', 'https'), 2);
+			if (!self::lookupFailed($r) || !$waits) {
+				return $r;
+			}
+			sleep(array_shift($waits));
+		}
+	}
+
+	/**
+	 * @param array<string,mixed> $r From getURLContent()
+	 * @return bool Dolibarr could not look the host up, and sent nothing
+	 */
+	private static function lookupFailed($r)
+	{
+		return !empty($r['curl_error_msg']) && preg_match('/numeric address|could not (be )?resolve|not a valid IP/i', (string) $r['curl_error_msg']);
 	}
 
 	/**

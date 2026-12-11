@@ -279,6 +279,10 @@ class OnboardingFreeClass
 				$want['end'] = isset($e['end']) ? $e['end'] : null;
 			}
 			if ($e && (!isset($e['status']) || $e['status'] != 'cancelled') && self::hash($e) === self::hash($want)) {
+				if (!empty($c->gcal_error)) {
+					// An earlier write failed (the calendar did not answer), but the event is right.
+					$this->save((int) $c->rowid, array('gcal_written' => self::hash($want), 'gcal_error' => null));
+				}
 				continue;
 			}
 			if ($c->kind == 'extra' && !$e) {
@@ -617,7 +621,9 @@ class OnboardingFreeClass
 		$done = 0;
 		foreach ($this->where("c.status = 'open'") as $c) {
 			if ($c->start + 60 * (int) $c->minutes < $now) {
-				$this->save((int) $c->rowid, array('status' => 'done'));
+				// After the class its calendar date is left as it is and not checked again,
+				// so an error from writing it before no longer asks for anything.
+				$this->save((int) $c->rowid, array('status' => 'done', 'gcal_error' => null));
 				$done++;
 				continue;
 			}
