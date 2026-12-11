@@ -1,7 +1,7 @@
 // Email approval: with an approver set, emails wait for a button press.
 //
 //   node e2e-mailgate.mjs   (after e2e.mjs; it turns email approval off again at the end)
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import assert from 'node:assert/strict';
 
 const DOLI = process.env.DOLI_URL || 'http://localhost:8080';
@@ -11,7 +11,7 @@ const stamp = Date.now();
 const APPROVER = `approver-${stamp}@example.test`;
 const EXEMPT = `board-${stamp}@example.test`;
 
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
 const setConst = (k, v) => tick('purchase', 'const', k, v);
 const step = (name) => console.log(`\n== ${name}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

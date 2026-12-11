@@ -4,7 +4,7 @@
 // through api.php?action=discorddecide. Alerts go to one Alerts thread.
 //
 //   node e2e-discord.mjs   (after e2e.mjs and e2e-purchase.mjs; it turns Discord off again at the end)
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import { deflateSync, crc32 } from 'node:zlib';
 import assert from 'node:assert/strict';
 
@@ -18,7 +18,7 @@ const TESS_ID = '111111111111111111';
 const ROY_ID = '222222222222222222';
 const DEE_ID = '333333333333333333';
 
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
 const pu = (...args) => tick('purchase', ...args).split('\n').pop();
 const dc = (...args) => tick('discord', ...args).split('\n').pop();
 const setConst = (k, v) => pu('const', k, v);

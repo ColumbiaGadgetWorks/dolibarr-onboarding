@@ -5,7 +5,7 @@
 //   docker compose up -d db dolibarr givebutter mail   (with MOCK_WEBHOOK_URL
 //       pointing straight at Dolibarr, see .github/workflows/test.yml)
 //   node e2e.mjs
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import { readFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import assert from 'node:assert/strict';
@@ -40,8 +40,8 @@ async function api(action, body = {}, key = KEY) {
   return { status: r.status, ...json };
 }
 const mock = async (path, body = {}) => (await post(`${MOCK}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
-const tickIn = (input, ...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
+const tickIn = (input, ...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
 const dumpOf = (who) => JSON.parse(tick('dump', who).split('\n').pop());
 const dump = () => dumpOf(email);
 async function mailTo(addr) {
@@ -438,7 +438,7 @@ for (const doc of ['waiver', 'agreement']) {
 assert.equal((await api('id', { token: q.token, data: png().toString('base64') })).stage, 'payment');
 const qd = dumpOf(quit);
 assert.equal(qd.member.status, -1);
-const sqlCount = (sql) => Number(execFileSync('docker', ['compose', 'exec', '-T', 'db', 'mariadb', '-N', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e', sql], { encoding: 'utf8' }).trim());
+const sqlCount = (sql) => Number(composeExec(['db', 'mariadb', '-N', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e', sql], { encoding: 'utf8' }).trim());
 assert.equal((await api('cancel', { token: q.token })).ok, true);
 assert.equal(dumpOf(quit).applicant, null);
 assert.equal(sqlCount(`SELECT COUNT(*) FROM llx_adherent WHERE rowid = ${qd.member.id}`), 0, 'the draft member is gone');
@@ -544,7 +544,7 @@ assert.deepEqual((await api('trainings', { email: walkIn })).trainings.map((t) =
 const stamp = Date.now();
 const badge = `CGW-E2E-${stamp % 100000}`;
 const piaId = dumpOf(paidEmail).member.id;
-execFileSync('docker', ['compose', 'exec', '-T', 'db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e',
+composeExec(['db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e',
   `UPDATE llx_adherent_extrafields SET member_code = '${badge}' WHERE fk_object = ${piaId}`]);
 const bal = (type, key) => Number(tick('training', 'balance', type, String(key)));
 const reg = (who, fee, extra = {}) => api('trainingstart', {
@@ -590,7 +590,7 @@ assert.match((await payOnce(twice, 20)).delivery.status, /recorded/);
 assert.deepEqual((await api('trainings', { email: twice })).trainings.map((t) => t.tool), ['Table saw']);
 
 step('registration: unpaid ones expire after 14 days');
-execFileSync('docker', ['compose', 'exec', '-T', 'db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e',
+composeExec(['db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e',
   `UPDATE llx_onboarding_training_reg SET datec = DATE_SUB(NOW(), INTERVAL 20 DAY) WHERE email = '${twice}' AND status = 'waiting'`]);
 assert.match(tick('training', 'expire'), /^1 unpaid training registrations expired/);
 }

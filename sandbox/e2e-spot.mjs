@@ -6,7 +6,7 @@
 // one; at most three wait at once.
 //
 //   node e2e-spot.mjs   (after e2e-training.mjs, same stack)
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import { deflateSync, crc32 } from 'node:zlib';
 import assert from 'node:assert/strict';
 
@@ -29,9 +29,9 @@ async function api(action, body = {}) {
   const text = await r.text();
   try { return { status: r.status, ...JSON.parse(text) }; } catch { throw new Error(`${action}: HTTP ${r.status}: ${text.slice(0, 600)}`); }
 }
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim().split('\n').pop();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim().split('\n').pop();
 const bk = (...args) => tick('booking', ...args);
-const sql = (q) => execFileSync('docker', ['compose', 'exec', '-T', 'db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-N', '-e', q], { encoding: 'utf8' }).trim();
+const sql = (q) => composeExec(['db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-N', '-e', q], { encoding: 'utf8' }).trim();
 const pay = async (email, amount, fee = 0) => (await post(`${MOCK}/control/pay`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, amount, fee, frequency: 'once', campaign: 'TRAINING', first_name: 'Pay', last_name: 'Er' }) })).json();
 async function mails(addr) {
   const r = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${addr}`)}&limit=200`)).json();

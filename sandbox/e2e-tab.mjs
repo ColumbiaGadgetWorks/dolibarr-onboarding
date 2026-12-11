@@ -5,7 +5,7 @@
 // forgetting a phone.
 //
 //   node e2e-tab.mjs
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 
@@ -30,7 +30,7 @@ async function api(action, body = {}) {
   try { json = JSON.parse(text); } catch { throw new Error(`${action}: HTTP ${r.status}, not JSON: ${text.slice(0, 600)}`); }
   return { status: r.status, ...json };
 }
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim().split('\n').pop();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim().split('\n').pop();
 const tab = (...args) => tick('tab', ...args);
 const money = (s) => Number(s);
 

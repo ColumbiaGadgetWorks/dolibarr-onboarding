@@ -6,7 +6,7 @@
 // Venmo account holder's task for an approved Venmo reimbursement.
 //
 //   node e2e-purchase.mjs
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import { deflateSync, crc32 } from 'node:zlib';
 import assert from 'node:assert/strict';
 
@@ -30,7 +30,7 @@ async function api(action, body = {}) {
   try { json = JSON.parse(text); } catch { throw new Error(`${action}: HTTP ${r.status}, not JSON: ${text.slice(0, 600)}`); }
   return { status: r.status, ...json };
 }
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
 const sh = (...args) => tick('purchase', ...args).split('\n').pop();
 const show = (id) => JSON.parse(sh('show', String(id)));
 

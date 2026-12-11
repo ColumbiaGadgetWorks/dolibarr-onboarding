@@ -6,7 +6,7 @@
 // The website is played by the fake at /api/discord/notify.
 //
 //   node e2e-vote-discord.mjs   (after e2e.mjs; it turns Discord off again at the end)
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import assert from 'node:assert/strict';
 
 const DOLI = process.env.DOLI_URL || 'http://localhost:8080';
@@ -20,12 +20,12 @@ const SEC_ID = '611111111111111111';
 const PRES_ID = '622222222222222222';
 const VIC_ID = '633333333333333333';
 
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim().split('\n').pop();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim().split('\n').pop();
 const pu = (...args) => tick('purchase', ...args);
 const dc = (...args) => tick('discord', ...args);
 const vote = (...args) => tick('vote', ...args);
 const setConst = (k, v) => pu('const', k, v);
-const sql = (q) => execFileSync('docker', ['compose', 'exec', '-T', 'db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-N', '-e', q], { encoding: 'utf8' }).trim();
+const sql = (q) => composeExec(['db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-N', '-e', q], { encoding: 'utf8' }).trim();
 const step = (name) => console.log(`\n== ${name}`);
 
 async function api(action, body = {}) {

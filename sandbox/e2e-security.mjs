@@ -4,15 +4,15 @@
 // yearly access review, and the monthly security checks read from GitHub.
 //
 //   node e2e-security.mjs   (after e2e-purchase.mjs)
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const MAIL = process.env.MAIL_URL || 'http://localhost:8025';
 const MOCK = process.env.MOCK_URL || 'http://localhost:8090';
 const stamp = Date.now();
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
-const tickIn = (input, ...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
+const tickIn = (input, ...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
 const last = (out) => out.split('\n').pop();
 const sec = (...args) => last(tick('security', ...args));
 const pu = (...args) => last(tick('purchase', ...args));

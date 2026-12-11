@@ -2,11 +2,11 @@
 // cards, once, with bank lines; unknown payers wait under Unmatched payments.
 //
 //   node e2e-paypal.mjs   (after e2e.mjs; turns the PayPal sync off again at the end)
-import { execFileSync } from 'node:child_process';
+import { composeExec } from './lib.mjs';
 import assert from 'node:assert/strict';
 
 const MOCK = process.env.MOCK_URL || 'http://localhost:8090';
-const tick = (...args) => execFileSync('docker', ['compose', 'exec', '-T', '-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
 const setConst = (k, v) => tick('purchase', 'const', k, v);
 const step = (name) => console.log(`\n== ${name}`);
 const mock = async (body) => (await fetch(`${MOCK}/control/paypal`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
