@@ -74,6 +74,28 @@ if ($action == 'attended' && $id) {
 }
 
 /**
+ * The Calendar cell of a class. A calendar error shows only while the class is
+ * coming: after it the calendar is left alone, so an old error asks for nothing.
+ *
+ * @param object $c Class
+ * @param bool $short For the list
+ * @return string HTML
+ */
+function onboarding_freeclass_calendar($c, $short)
+{
+	if ($c->status == 'cancelled') {
+		return '<span class="opacitymedium">Off the calendar</span>';
+	}
+	if ($c->status == 'open' && $c->gcal_error) {
+		return '<span class="error">'.dol_escape_htmltag($short ? dol_trunc($c->gcal_error, 60) : $c->gcal_error).'</span>';
+	}
+	if ($c->gcal_written) {
+		return '<span class="ok">Written</span>';
+	}
+	return $short ? '' : '<span class="opacitymedium">Not written</span>';
+}
+
+/**
  * @return array<int,string> Members to choose an instructor from
  */
 function onboarding_freeclass_members()
@@ -165,7 +187,7 @@ if ($action == 'create') {
 	print '<tr><td>Kind</td><td>'.dol_escape_htmltag(OnboardingFreeClass::KINDS[$c->kind]).'</td></tr>';
 	print '<tr><td>Status</td><td>'.dol_escape_htmltag($labels[$c->status]).((int) $c->signed >= (int) $c->seats && $c->status == 'open' ? ' <span class="badge badge-status4">Full</span>' : '').'</td></tr>';
 	print '<tr><td>Seats</td><td>'.((int) $c->signed).' of '.((int) $c->seats).' taken</td></tr>';
-	print '<tr><td>Calendar</td><td>'.($c->status == 'cancelled' ? '<span class="opacitymedium">Off the calendar</span>' : ($c->gcal_error ? '<span class="error">'.dol_escape_htmltag($c->gcal_error).'</span>' : ($c->gcal_written ? '<span class="ok">Written</span>' : '<span class="opacitymedium">Not written</span>')));
+	print '<tr><td>Calendar</td><td>'.onboarding_freeclass_calendar($c, false);
 	if ($c->status == 'open') {
 		print ' <form method="POST" action="'.$self.'" class="inline-block"><input type="hidden" name="token" value="'.newToken().'"><input type="hidden" name="action" value="calendar"><input type="hidden" name="id" value="'.((int) $c->rowid).'"><button type="submit" class="button smallpaddingimp">Write it again</button></form>';
 	}
@@ -211,7 +233,7 @@ if ($action == 'create') {
 		foreach ($rows as $r) {
 			print '<tr class="oddeven"><td>'.dol_escape_htmltag(OnboardingBooking::fmt($r->start, 'D j M Y, g:i A')).'</td><td><a href="'.$self.'?id='.((int) $r->rowid).'">'.dol_escape_htmltag($r->title).'</a></td><td>'.($r->kind == 'oca' ? 'Monthly OCA' : 'Extra').'</td>';
 			print '<td class="center">'.((int) $r->signed).' / '.((int) $r->seats).'</td><td>'.dol_escape_htmltag($labels[$r->status]).((int) $r->signed >= (int) $r->seats && $r->status == 'open' ? ' <span class="badge badge-status4">Full</span>' : '').'</td>';
-			print '<td>'.($r->status == 'cancelled' ? '<span class="opacitymedium">Off the calendar</span>' : ($r->gcal_error ? '<span class="error">'.dol_escape_htmltag(dol_trunc($r->gcal_error, 60)).'</span>' : ($r->gcal_written ? '<span class="ok">Written</span>' : ''))).'</td></tr>';
+			print '<td>'.onboarding_freeclass_calendar($r, true).'</td></tr>';
 		}
 		if (!$rows) {
 			print '<tr><td colspan="6"><span class="opacitymedium">None.</span></td></tr>';

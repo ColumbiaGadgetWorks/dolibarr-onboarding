@@ -4,7 +4,8 @@
 // that date, an extra class with its own event, signing up on the website (a new
 // person, a member, email updates, full, the same email twice), giving up a seat
 // from the email link, the day-before reminder and class list, the daily check
-// that puts back a hand edit, and cancelling.
+// that puts back a hand edit, a calendar address that cannot be looked up, an
+// old calendar error dropped once the class is over, and cancelling.
 //
 //   node e2e-freeclass.mjs   (after e2e.mjs)
 import { execFileSync } from 'node:child_process';
@@ -27,6 +28,35 @@ async function api(action, body = {}) {
   const r = await fetch(`${DOLI}/custom/onboarding/public/api.php?action=${action}`, { method: 'POST', headers: { 'content-type': 'application/json', 'X-Onboarding-Key': KEY }, body: JSON.stringify(body) });
   return { status: r.status, ...(await r.json()) };
 }
+// A staff session in Dolibarr, kept by hand: fetch has no cookie jar.
+const jar = {};
+function keep(r) {
+  for (const c of r.headers.getSetCookie()) {
+    const kv = c.split(';')[0];
+    const i = kv.indexOf('=');
+    jar[kv.slice(0, i)] = kv.slice(i + 1);
+  }
+}
+const cookie = () => Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+async function get(path) {
+  const r = await fetch(`${DOLI}${path}`, { headers: { cookie: cookie() }, redirect: 'manual' });
+  keep(r);
+  return { status: r.status, text: await r.text(), location: r.headers.get('location') };
+}
+async function post(path, form) {
+  const r = await fetch(`${DOLI}${path}`, { method: 'POST', headers: { cookie: cookie(), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form), redirect: 'manual' });
+  keep(r);
+  return { status: r.status, text: await r.text(), location: r.headers.get('location') };
+}
+const tokenOf = (html) => {
+  const m = html.match(/name="token" value="([^"]+)"/);
+  assert.ok(m, 'the page has a form token');
+  return m[1];
+};
+// The calendar's retries make some steps here take seconds, all in execFileSync,
+// which blocks the event loop: the servers meanwhile close their idle keep-alive
+// connections, and fetch would reuse a closed one. Let it see the closes first.
+const settle = () => new Promise((r) => setTimeout(r, 200));
 const gcal = async (body) => (await fetch(`${MOCK}/control/gcal`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json();
 const event = async (id) => { const g = await gcal(); return [...g.instances, ...g.singles].find((e) => e.id === id); };
 async function mailsTo(addr) {
@@ -154,6 +184,17 @@ try {
   assert.match(fc('check'), /1 calendar events put back/);
   assert.equal((await event(dates[0].id)).summary, 'Soldering for beginners');
 
+  step('a calendar address that cannot be looked up: tried three times, a plain error, gone once the calendar answers');
+  pu('const', 'ONBOARDING_GCAL_SCRIPT_URL', `http://no-such-host-${ts}.invalid:8090/gcal/script`);
+  const t0 = Date.now();
+  assert.match(fc('check'), /[1-9]\d* failed/);
+  assert.ok(Date.now() - t0 >= 7000, 'waited between the tries');
+  assert.match(fcj('show', String(oca)).class.gcal_error, new RegExp(`could not look up no-such-host-${ts}\\.invalid in DNS, three tries \\(Host is a numeric address`));
+  pu('const', 'ONBOARDING_GCAL_SCRIPT_URL', 'http://givebutter:8090/gcal/script');
+  assert.match(fc('check'), /0 calendar events put back/, 'the event was right all along');
+  assert.equal(fcj('show', String(oca)).class.gcal_error, null, 'so the error is cleared');
+  await settle();
+
   step('an extra class: any date and time, its own event');
   const soon = local(20);
   const ex = fcj('save', JSON.stringify({ kind: 'extra', day: soon.day, time: soon.time, minutes: 90, title: 'Arduino night', description: 'Bring a laptop.', seats: 5, instructor: Number(inst) }));
@@ -212,11 +253,29 @@ try {
 
   step('over: a class that has happened is marked done');
   const third = fcj('save', JSON.stringify({ kind: 'oca', date: dates[2].id, title: 'Laser cutting', seats: 4 }));
+  pu('const', 'ONBOARDING_GCAL_SCRIPT_URL', `http://no-such-host-${ts}.invalid:8090/gcal/script`);
+  assert.match(fc('check'), /[1-9]\d* failed/);
+  pu('const', 'ONBOARDING_GCAL_SCRIPT_URL', 'http://givebutter:8090/gcal/script');
+  assert.match(fcj('show', String(third.id)).class.gcal_error, /could not look up/, 'a calendar error from before the class');
   assert.match(fc('run', String(24 * 120)), /[1-9]\d* done/);
-  assert.equal(fcj('show', String(third.id)).class.status, 'done');
+  const over = fcj('show', String(third.id)).class;
+  assert.equal(over.status, 'done');
+  assert.equal(over.gcal_error, null, 'is dropped when the class is over: its calendar date is not checked again');
+  assert.match(fc('check'), /0 calendar events put back/, 'and a class that is over is not sent to the calendar');
+  await settle();
+
+  step('the free classes page shows no calendar error for a class that is over');
+  const login = await get('/index.php');
+  await post('/index.php?mainmenu=home', { token: tokenOf(login.text), actionlogin: 'login', loginfunction: 'loginfunction', username: 'admin', password: 'admin' });
+  const page = (await get('/custom/onboarding/freeclasses.php')).text;
+  const past = page.slice(page.indexOf('Past and cancelled'));
+  assert.match(past, /Laser cutting/, 'listed under Past and cancelled');
+  assert.doesNotMatch(page, /could not look up|did not answer/);
+  assert.doesNotMatch((await get(`/custom/onboarding/freeclasses.php?id=${third.id}`)).text, /could not look up|did not answer/);
 
   console.log('\nFREE CLASSES PASSED');
 } finally {
+  pu('const', 'ONBOARDING_GCAL_SCRIPT_URL', 'http://givebutter:8090/gcal/script');
   pu('const', 'ONBOARDING_DISCORD_CHANNEL', '');
   pu('const', 'ONBOARDING_WEBSITE_URL', websiteWas);
   pu('const', 'ONBOARDING_GCAL_SECRET', '');
