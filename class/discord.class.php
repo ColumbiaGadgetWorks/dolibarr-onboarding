@@ -122,6 +122,14 @@ class OnboardingDiscord
 	}
 
 	/**
+	 * @return string The role a voter needs to see the voting channel, '' when anyone can
+	 */
+	public static function voteRole()
+	{
+		return self::voteChannel() !== '' ? (string) preg_replace('/[^0-9]/', '', getDolGlobalString('ONBOARDING_DISCORD_VOTE_ROLE')) : '';
+	}
+
+	/**
 	 * @return bool Posts in the voting channel itself, seen by everyone there. Not
 	 *   while "Only these people, for now" is set: that is for trying it out quietly.
 	 */
@@ -390,6 +398,11 @@ class OnboardingDiscord
 		$threadId = preg_replace('/[^0-9]/', '', (string) $threadId);
 		if ($threadId !== '') {
 			$payload['thread_id'] = $threadId;
+		}
+		// Only members with the voter role can see the voting channel: the website
+		// refuses anyone without it, and they are emailed instead.
+		if ($payload['channel'] === self::voteChannel() && self::voteRole() !== '') {
+			$payload['require_role'] = self::voteRole();
 		}
 		$r = $this->post($payload);
 		if (!$r) {

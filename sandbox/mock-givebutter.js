@@ -44,7 +44,7 @@ const legal = {
 // Ids keep growing across restarts, so a restarted sandbox never repeats one.
 let seq = Math.floor(Date.now() / 1000);
 // What Dolibarr asked the (fake) website to post on Discord.
-const discord = { calls: [], users: {}, fail: false };
+const discord = { calls: [], users: {}, roles: {}, fail: false };
 
 const iso = () => new Date().toISOString();
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -419,7 +419,7 @@ http.createServer(async (req, res) => {
     }
     // Fake website Worker for Discord approvals: records what Dolibarr asks it to
     // post (GET /control/discord) and answers as the Worker would. POST /control/discord
-    // {reset, fail, users: {handle: id}} sets it up.
+    // {reset, fail, users: {handle: id}, roles: {user id: [role ids]}} sets it up.
     if (path === '/api/discord/notify' && req.method === 'POST') {
       const b = await readBody(req);
       discord.calls.push({ key: req.headers['x-onboarding-key'] || '', ...b });
@@ -428,6 +428,7 @@ http.createServer(async (req, res) => {
       if (b.type === 'ask') {
         const id = find(b.person);
         if (!id) return json(res, 404, { ok: false, error: 'no-user' });
+        if (b.require_role && !(discord.roles[id] || []).includes(String(b.require_role))) return json(res, 403, { ok: false, error: 'no-role' });
         return json(res, 200, { ok: true, user_id: id, thread_id: /^\d+$/.test(String(b.thread_id || '')) ? String(b.thread_id) : `${++seq}01`, message_id: `${++seq}02` });
       }
       if (b.type === 'post') return json(res, 200, { ok: true, message_id: `${++seq}03`, thread_id: b.thread_name ? `${++seq}04` : '' });
@@ -442,7 +443,8 @@ http.createServer(async (req, res) => {
     if (path === '/control/discord') {
       if (req.method === 'POST') {
         const b = await readBody(req);
-        if (b.reset) { discord.calls = []; discord.users = {}; discord.fail = false; }
+        if (b.reset) { discord.calls = []; discord.users = {}; discord.roles = {}; discord.fail = false; }
+        if (b.roles) Object.assign(discord.roles, b.roles);
         if (b.fail !== undefined) discord.fail = !!b.fail;
         if (b.users) Object.assign(discord.users, b.users);
       }

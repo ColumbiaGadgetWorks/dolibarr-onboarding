@@ -22,6 +22,9 @@ dol_include_once('/onboarding/class/home.class.php');
 dol_include_once('/onboarding/class/security.class.php');
 dol_include_once('/onboarding/class/freeclass.class.php');
 dol_include_once('/onboarding/class/venmo.class.php');
+dol_include_once('/onboarding/class/keys.class.php');
+dol_include_once('/onboarding/class/access.class.php');
+dol_include_once('/onboarding/class/provisioner/authentik.class.php');
 
 if (!$user->admin) {
 	accessforbidden();
@@ -69,6 +72,7 @@ $sections = array(
 		'ONBOARDING_DISCORD_CHANNEL' => array('Approvals channel ID', 'text', 'The Discord channel where approvals and alerts go, through the website\'s bot (right-click the channel, Copy Channel ID). Each person asked to decide a purchase request or a held email gets a private thread there that only they can see, with the details, the attached files and the buttons; alerts go to a private Alerts thread with the people alerts go to. Who is who: the Discord user ID on the member card, or else their Discord handle. Empty: everything goes by email only.'),
 		'ONBOARDING_DISCORD_ONLY' => array('Only these people, for now', 'text', 'Comma separated emails. While set, only these people are asked or alerted on Discord; everyone else gets email as before. For trying Discord out without bothering anyone. Empty: everyone Discord can reach.'),
 		'ONBOARDING_DISCORD_VOTE_CHANNEL' => array('Voting channel ID', 'text', 'The Discord channel for member votes. Each voter Discord can reach gets one private thread there for the vote (the notice, the reminders and a secret ballot they fill in on screens only they see); the notice, each bylaw question with a thread to discuss it, the opening and the result are posted in the channel itself (not while "Only these people, for now" is set, and never for a practice vote). The Secretary and the President get the vote\'s steps as buttons in the approvals channel. Empty: votes go by email only.'),
+		'ONBOARDING_DISCORD_VOTE_ROLE' => array('Voter role ID', 'text', 'When only members with a role may see the voting channel: that role\'s ID (Server Settings, Roles, right-click the role, Copy Role ID). A voter without the role, or no longer in the server, gets the vote by email instead, so nobody gets a thread they cannot open. Empty: anyone Discord can reach is asked there.'),
 		'ONBOARDING_DISCORD_EMAIL_TOO' => array('Also email', 'text','1 (or empty): people reached on Discord are emailed as well, as before. 0: only Discord, and email just for those Discord cannot reach.'),
 	),
 	'PayPal sync' => array(
@@ -199,7 +203,12 @@ $sections = array(
 		'ONBOARDING_BANKDATA_YEARS' => array('Delete bank transactions read from the banks after (years)', 'text', 'Default 7. Statement lines and bank feed transactions, and uploaded statement files, older than this are deleted by the daily job. The Dolibarr bank entries (the books) stay. 0 keeps them.'),
 	),
 	'Access requests' => array(
-		'ONBOARDING_ACCESS' => array('Access requests (on or off)', 'text', 'Default off. Not ready for members yet: on shows Members, Access services (the catalogue of services, such as authentik groups, and the log) and the GitHub username and Tailscale login fields on member cards. Nothing is given to or taken from anyone automatically.'),
+		'ONBOARDING_ACCESS' => array('Access requests (on or off)', 'text', 'Default off. Not ready for members yet: on shows Members, Access services (the catalogue of services, such as authentik groups, and the log), the Access tab on member cards (grant, pause, remove and check by hand, administrators only), the GitHub username and Tailscale login fields on member cards, and the Keys Dolibarr holds table with its rotation reminders. Nothing is given to or taken from anyone automatically.'),
+		'ONBOARDING_AUTHENTIK_URL' => array('authentik address', 'text', 'For example https://auth.comogadget.casa (https only). Used for access services with an authentik target, only while access requests are on.'),
+		'ONBOARDING_AUTHENTIK_TOKEN' => array('authentik token', 'secret', 'The API token of the service account svc-dolibarr-access (authentik admin, Directory, Tokens and App passwords). Its role in authentik may only view users, groups and flows, add and view invitations, and add or remove members of the groups below; it cannot change or turn off accounts. Check it with Check the authentik connection, under Keys Dolibarr holds.'),
+		'ONBOARDING_AUTHENTIK_GROUPS' => array('authentik groups Dolibarr may change', 'text', 'Comma separated. Default '.str_replace(',', ', ', OnboardingProvisionerAuthentik::DEFAULT_GROUPS).'. '.implode(' and ', OnboardingAccess::REFUSED_GROUPS).' are never changed, whatever this says. Keep it the same as the groups svc-dolibarr-access\'s role allows in authentik.'),
+		'ONBOARDING_AUTHENTIK_INVITE_FLOW' => array('Sign-up flow for invitations', 'text', 'Default '.OnboardingProvisionerAuthentik::DEFAULT_FLOW.'. Someone given access who has no authentik account gets a single-use invitation to this flow carrying their email and the group(s), so signing up gives the access. The link is shown to whoever pressed Grant; it is never logged.'),
+		'ONBOARDING_AUTHENTIK_INVITE_DAYS' => array('Invitations valid for (days)', 'text', 'Default '.OnboardingProvisionerAuthentik::DEFAULT_INVITE_DAYS.', at most 30.'),
 	),
 	'Free classes' => array(
 		'ONBOARDING_GCAL_SCRIPT_URL' => array('Calendar script address', 'text', 'The Web app URL of the Google Apps Script that edits the calendar (google/calendar-bridge.gs in this module; see the README, Free classes). It starts https://script.google.com/macros/s/ and ends /exec.'),
@@ -216,6 +225,7 @@ $sections = array(
 $action = GETPOST('action', 'aZ09');
 if ($action == 'save') {
 	$errors = 0;
+	$newKeys = array();
 	foreach ($sections as $fields) {
 		foreach ($fields as $name => $def) {
 			if ($def[1] == 'secret' && GETPOST($name, 'none') === '') {
@@ -233,9 +243,29 @@ if ($action == 'save') {
 				$errors++;
 				continue;
 			}
+			if ($name == 'ONBOARDING_AUTHENTIK_URL' && $value !== '' && !preg_match('#^https://[^/\s]+#i', $value) && getenv('ONBOARDING_SANDBOX') !== '1') {
+				setEventMessages('The authentik address must start with https://, so the token is never sent in the clear. It was not changed.', null, 'errors');
+				$errors++;
+				continue;
+			}
+			// A new key: note today and a rotate-by date (Keys Dolibarr holds).
+			$newKey = isset(OnboardingKeys::HELD[$name]) && $value !== '' && $value !== getDolGlobalString($name);
 			if (dolibarr_set_const($db, $name, $value, 'chaine', 0, '', $conf->entity) < 0) {
 				$errors++;
+			} elseif ($newKey) {
+				OnboardingKeys::saved($db, $name);
+				$newKeys[$name] = 1;
 			}
+		}
+	}
+	// Rotate-by dates typed in Keys Dolibarr holds (a key saved just now keeps its new date).
+	foreach (OnboardingKeys::HELD as $name => $def) {
+		if (!GETPOSTISSET('rotate_'.$name) || isset($newKeys[$name])) {
+			continue;
+		}
+		if (!OnboardingKeys::setRotate($db, $name, GETPOST('rotate_'.$name, 'alphanohtml'))) {
+			setEventMessages('Rotate by for the '.$def[0].' must be a date. It was not changed.', null, 'errors');
+			$errors++;
 		}
 	}
 	// The home page layout: the default text saved unchanged is kept as "default",
@@ -315,6 +345,13 @@ if (in_array($action, array('homeeveryone', 'homeoff', 'homereset'), true)) {
 	// Reset homepage on the CGW home page comes back there.
 	$back = onboarding_back();
 	header('Location: '.($back !== '' ? $back : $_SERVER['PHP_SELF']));
+	exit;
+}
+if ($action == 'authentiktest') {
+	// Read only: who the token is, and whether the groups and the sign-up flow exist.
+	$t = (new OnboardingProvisionerAuthentik($db))->test();
+	setEventMessages(implode(' ', $t['lines']), null, $t['ok'] ? 'mesgs' : 'errors');
+	header('Location: '.$_SERVER['PHP_SELF'].'#keys');
 	exit;
 }
 if ($action == 'discordtest') {
@@ -520,6 +557,38 @@ print '</table>';
 print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="action" value="save">';
+
+// Keys Dolibarr holds (access requests, plan 6c): when each was put in, and the
+// date to rotate it by. The connection check works with access requests off too,
+// so the token can be tried before anything uses it.
+$authentikReady = (new OnboardingProvisionerAuthentik($db))->configured();
+if (OnboardingAccess::enabled() || $authentikReady) {
+	print '<br><table class="noborder centpercent" id="keys">';
+	print '<tr class="liste_titre"><td colspan="4">Keys Dolibarr holds</td></tr>';
+	print '<tr class="oddeven"><td colspan="4">';
+	if (OnboardingAccess::enabled()) {
+		print 'Saving a new key below notes today\'s date and sets Rotate by a year later; change the date here if a key should be rotated sooner or later (empty: no reminder). From '.OnboardingKeys::REMIND_DAYS.' days before the date the daily job emails the security owner, once a week, until a new key is saved. ';
+	}
+	if ($authentikReady) {
+		print '<a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=authentiktest&token='.newToken().'">Check the authentik connection</a> <span class="opacitymedium small">(reads only: who the token is, and whether the groups and the sign-up flow exist)</span>';
+	}
+	print '</td></tr>';
+	if (OnboardingAccess::enabled()) {
+		print '<tr class="liste_titre"><td>Key</td><td>Saved</td><td>Put in</td><td>Rotate by</td></tr>';
+		foreach (OnboardingKeys::rows() as $r) {
+			$badge = '';
+			if ($r['held'] && $r['days'] !== null) {
+				$badge = $r['days'] < 0 ? ' <span class="badge badge-status8">overdue</span>' : ($r['days'] <= OnboardingKeys::REMIND_DAYS ? ' <span class="badge badge-status1">due in '.$r['days'].' days</span>' : '');
+			}
+			print '<tr class="oddeven" data-key="'.dol_escape_htmltag($r['name']).'"><td>'.dol_escape_htmltag($r['label']).'<br><span class="opacitymedium small">'.dol_escape_htmltag($r['how']).'</span></td>';
+			print '<td>'.($r['held'] ? 'yes' : '<span class="opacitymedium">no</span>').'</td>';
+			print '<td>'.($r['set'] ? dol_print_date($r['set'], 'day') : '<span class="opacitymedium">not noted</span>').'</td>';
+			print '<td class="nowraponall"><input type="date" name="rotate_'.dol_escape_htmltag($r['name']).'" value="'.dol_escape_htmltag($r['rotate']).'">'.$badge.'</td></tr>';
+		}
+	}
+	print '</table>';
+}
+
 $n = 0;
 foreach ($sections as $title => $fields) {
 	$n++;

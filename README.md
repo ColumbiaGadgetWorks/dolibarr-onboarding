@@ -151,6 +151,7 @@ The first start takes a few minutes. Then:
 | http://localhost:8080 | Dolibarr, login `admin` / `admin` |
 | http://localhost:8090 | Fake Givebutter: charge again, fail, cancel or resume a plan |
 | http://localhost:8025 | Every email the system sent |
+| http://localhost:8091/control | Fake authentik for access requests (address `http://authentik:9000`, token `sandbox-authentik-token`) |
 
 On another machine such as Unraid, set `SANDBOX_HOST` to that machine's address first so
 links in emails and the pay button point at it. To test a website branch, set `WEBSITE_REF`
@@ -183,7 +184,7 @@ requests the sandbox runs the Dolibarr release the TrueNAS runs (`.github/scan-i
 the weekly run adds `latest` and 19.0.4. `sandbox/e2e.mjs` runs first in each group: signup, drawn signatures, payment, duplicate webhooks, a missed webhook caught by
 the sync, cancellation, reminders, lapse, rejoining, cleanup of abandoned signups, the
 Connect Givebutter button, the legacy import, and the deadline reminders (weekly reminders,
-escalation, the mark-complete link, next year's copy). `sandbox/e2e-training.mjs` walks training bookings: a tool and trainer, new, non-member, member and under-18 trainees, signing, holds, payments matched after Givebutter's fee, the trainer's and trainee's email buttons, refunds, no-shows, unconfirmed sessions, closed days, free trainings, a group class, the masked lookup and a new waiver version. `sandbox/e2e-vote.mjs` runs a member vote from the officers' email links: notice, running for seats, floor nominations, opening at the meeting, the 30-day and full-member rules, the secret ballot, resending a ballot, counting with quorum, two-thirds and a tiebreak, GitHub tagging and posting (on a fake GitHub), a practice vote and the reminder schedule. `sandbox/e2e-filing.mjs` runs a yearly filing from the treasurer's email links: the start day, weekly reminders, uploads sorted by month, a reconciled month, marking a report none, All uploaded, the 990-N values and gross receipts, the board's escalation, the questions box, and both filings done. `sandbox/e2e-reconcile.mjs` reconciles a bank export with junk above the columns, a card export with the signs reversed, PayPal-style payments with fees, OFX, refused files, a person's decisions, and the PayPal account from the fake PayPal. `sandbox/e2e-spot.mjs` runs on-the-spot trainings: the trainer's link (only for a trainer trained on the tool), the refusals, a trainee saying no, three at most, someone new signing and paying, a member at the member price, the trainer recording it or saying it did not happen, and a request expiring. `sandbox/e2e-plaid.mjs` connects a bank on a fake Plaid, feeds its accounts, reads transactions into reconciling (matched, pending, taken back), handles the bank wanting the login again, and disconnects. `sandbox/e2e-security.mjs` disables the logins of an officer who loses the tag and a member whose membership ends (after a warning, and not when put right in time), deletes bank data past 7 years, and runs the yearly access review from its email to its done link. `sandbox/e2e-access.mjs` checks access requests stay hidden while off, then edits the Access services catalogue through its page (new, edit, refused input, delete), gives and takes a service through the fake provisioner (pause, resume, remove, a failure) and reads the log. `sandbox/e2e-givebutter-bank.mjs` enters Givebutter payments on a bank account: dues linked to the member and subscription, a fee the payer covered, a donation, a training fee and a tab top-up on their accounts, no double entries from the webhook and the sync, an entry typed in by hand used instead of a new one, the catch-up (preview, claiming older entries, entering what was missed), a Givebutter export that only ticks them off, a refund and a partial refund, and the daily Givebutter reconciling (payments, the refund and typed-in interest; a payout into the wallet is not a line). CI also checks that the staff pages render
+escalation, the mark-complete link, next year's copy). `sandbox/e2e-training.mjs` walks training bookings: a tool and trainer, new, non-member, member and under-18 trainees, signing, holds, payments matched after Givebutter's fee, the trainer's and trainee's email buttons, refunds, no-shows, unconfirmed sessions, closed days, free trainings, a group class, the masked lookup and a new waiver version. `sandbox/e2e-vote.mjs` runs a member vote from the officers' email links: notice, running for seats, floor nominations, opening at the meeting, the 30-day and full-member rules, the secret ballot, resending a ballot, counting with quorum, two-thirds and a tiebreak, GitHub tagging and posting (on a fake GitHub), a practice vote and the reminder schedule. `sandbox/e2e-filing.mjs` runs a yearly filing from the treasurer's email links: the start day, weekly reminders, uploads sorted by month, a reconciled month, marking a report none, All uploaded, the 990-N values and gross receipts, the board's escalation, the questions box, and both filings done. `sandbox/e2e-reconcile.mjs` reconciles a bank export with junk above the columns, a card export with the signs reversed, PayPal-style payments with fees, OFX, refused files, a person's decisions, and the PayPal account from the fake PayPal. `sandbox/e2e-spot.mjs` runs on-the-spot trainings: the trainer's link (only for a trainer trained on the tool), the refusals, a trainee saying no, three at most, someone new signing and paying, a member at the member price, the trainer recording it or saying it did not happen, and a request expiring. `sandbox/e2e-plaid.mjs` connects a bank on a fake Plaid, feeds its accounts, reads transactions into reconciling (matched, pending, taken back), handles the bank wanting the login again, and disconnects. `sandbox/e2e-security.mjs` disables the logins of an officer who loses the tag and a member whose membership ends (after a warning, and not when put right in time), deletes bank data past 7 years, and runs the yearly access review from its email to its done link. `sandbox/e2e-access.mjs` checks access requests stay hidden while off, then edits the Access services catalogue through its page (new, edit, refused input, delete), gives and takes a service through the fake provisioner (pause, resume, remove, a failure) and reads the log. `sandbox/e2e-authentik.mjs` runs the authentik provisioner against a fake authentik (`sandbox/mock-authentik.js`): the connection check, adding once, pause, resume and remove, finding someone again by the stored id, invitations for someone with no account (reused, then one carrying two groups, never logged, then signing up), `cgw-admin`/`cgw-board` and unlisted groups refused before any call, authentik's 403, a retryable 503, a refused token, the member card's Access tab, and the keys' rotate-by dates and weekly reminders. `sandbox/e2e-givebutter-bank.mjs` enters Givebutter payments on a bank account: dues linked to the member and subscription, a fee the payer covered, a donation, a training fee and a tab top-up on their accounts, no double entries from the webhook and the sync, an entry typed in by hand used instead of a new one, the catch-up (preview, claiming older entries, entering what was missed), a Givebutter export that only ticks them off, a refund and a partial refund, and the daily Givebutter reconciling (payments, the refund and typed-in interest; a payout into the wallet is not a line). CI also checks that the staff pages render
 and runs a signup through the real website.
 
 ## Training
@@ -1141,6 +1142,15 @@ With a **Voting channel ID** set as well, member votes (see Member votes) run on
   to confirm. A tiebreak comes as a list of the tied candidates to pick the winner from.
 - Ballots on Discord go out with the 15-minute job, at most 40 a run (5 when the vote panel
   is open), so a large roll takes a few runs; emails go out as before.
+- When only a member role may see the voting channel, set **Voter role ID** to that role. The
+  website then checks each voter has the role before making their thread; a voter without it
+  (or no longer in the server) is emailed instead, so nobody gets a ballot they cannot open.
+
+### Updating to 0.38.5
+
+Update the module from the setup page. If the voting channel is for one role only (members),
+put that role's ID in **Voter role ID** (Discord approvals). The website's Worker must have
+the matching change (it answers `no-role`); an older Worker ignores the setting.
 
 ### Updating to 0.34
 
@@ -1219,9 +1229,59 @@ Member cards get **GitHub username** and **Tailscale login** fields, shown only 
 setting is on.
 
 Grants go through a provisioner per target type (`class/provisioner/`, the
-`OnboardingProvisioner` interface). This version has only the sandbox's fake one, so nothing
-real is given or taken yet; the authentik provisioner, the members' request page and the
-nightly check come next.
+`OnboardingProvisioner` interface): `authentik` (below) and the sandbox's fake one. The
+members' request page, Discord approvals and the nightly check come next.
+
+Member cards get an **Access** tab (administrators): each service in use, what the member
+holds of it, and **Grant**, **Pause**, **Remove** and **Check** by hand. Every step goes to the
+log.
+
+### authentik groups
+
+A target `{"type":"authentik","group":"cgw-dolibarr"}` puts the member in that authentik group
+and takes them out again, through authentik's API with the token of the service account
+`svc-dolibarr-access` (setup page, Access requests: **authentik address** and **authentik
+token**).
+
+- The person is found by the email on their member card (case ignored), else by the authentik
+  account id stored when it was first given. Two accounts with the same email, a turned-off
+  account or a service account are refused, for a person to sort out in authentik.
+- No account: a single-use invitation to the sign-up flow (`cgw-invite`, valid 7 days) is
+  made with their email and the group in `fixed_data` (`email`, `cgw_group`, `name`), so
+  signing up gives the access. The grant shows as **invited**; Grant again after they sign up
+  turns it active. An open invitation is reused, not doubled. The link is shown once to whoever
+  pressed Grant, to send themselves; it is never written to the log.
+- Pause and Remove both take the person out of the group (authentik has no paused membership).
+  The account itself is never changed: the token cannot, so turning an account off stays a
+  step done by hand in authentik.
+- Only the groups in **authentik groups Dolibarr may change** are touched (default
+  `cgw-dolibarr`, `cgw-vaultwarden`, `cgw-litellm`), and never `cgw-admin` or `cgw-board`,
+  whatever that setting says. The service account's role in authentik limits it the same way.
+- A timeout, a 429 or a 5xx is kept on the grant as a retryable error; anything else (the token
+  refused, a missing group) needs a person.
+- **Check the authentik connection** (setup page, Keys Dolibarr holds) reads who the token is
+  and whether the groups and the sign-up flow exist, and changes nothing. It also works while
+  Access requests is off, so the token can be tried first.
+
+### Keys Dolibarr holds
+
+While Access requests is on, the setup page lists every key it holds (the authentik token,
+the website key, Givebutter, PayPal, Plaid, the Venmo and calendar script secrets, the GitHub
+token for votes) with the day it was put in and a **Rotate by** date. Saving a new key sets both
+(rotate by a year later); the date can be changed there, and an empty date means no reminder.
+From 14 days before the date the daily job emails the security owner, once a week, until a new
+key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
+
+### Updating to 0.39
+
+Update the module from the setup page (it turns itself off and on, which adds the Access tab
+to member cards). Then, with **Access requests** still off:
+
+1. Setup page, Access requests: **authentik address** `https://auth.comogadget.casa`,
+   **authentik token** the `svc-dolibarr-access` API token. Save.
+2. **Check the authentik connection** (under Keys Dolibarr holds): it should say connected as
+   `svc-dolibarr-access`, all three groups found, and invitations going to `cgw-invite`.
+3. Delete the token file the account was set up with.
 
 ### Updating to 0.36
 

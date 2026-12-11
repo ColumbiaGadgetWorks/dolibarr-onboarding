@@ -71,7 +71,16 @@ const ascii = (o) => JSON.stringify(o).replace(/[\u007f-￿]/g, (c) => '\\u' + (
 async function send(report, { secret = SECRET, time = Math.floor(Date.now() / 1000), method = 'POST', body } = {}) {
   const raw = body ?? ascii(report);
   const sig = createHmac('sha256', secret).update(`${time}.${raw}`).digest('hex');
-  const r = await fetch(URL_, { method, headers: { 'content-type': 'application/json', 'X-Venmo-Time': String(time), 'X-Venmo-Signature': sig }, body: method === 'POST' ? raw : undefined });
+  const go = () => fetch(URL_, { method, headers: { 'content-type': 'application/json', 'X-Venmo-Time': String(time), 'X-Venmo-Signature': sig }, body: method === 'POST' ? raw : undefined });
+  let r;
+  try {
+    r = await go();
+  } catch (e) {
+    // Apache closes an idle keep-alive connection after 5 s; when the ticks between two
+    // sends take about that long, the reused connection is closed as the request goes out.
+    if (e?.cause?.code !== 'UND_ERR_SOCKET') throw e;
+    r = await go();
+  }
   return { status: r.status, ...(await r.json()) };
 }
 

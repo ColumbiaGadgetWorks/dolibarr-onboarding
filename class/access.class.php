@@ -16,7 +16,9 @@ dol_include_once('/onboarding/class/provisioner/provisioner.class.php');
  * requests), off by default: with it off the pages refuse, the menu entry and the
  * member fields are hidden, and grant() and revoke() do nothing.
  *
- * Requests (members asking, approvers deciding), the authentik provisioner and
+ * Phase 2 adds the authentik provisioner (class/provisioner/authentik.class.php)
+ * and the Access tab on member cards, where an administrator grants, pauses,
+ * removes and checks by hand. Requests (members asking, approvers deciding) and
  * the nightly check come in later phases; the request table is created now so
  * the schema is complete.
  */
@@ -36,11 +38,14 @@ class OnboardingAccess
 	);
 	/** authentik groups that are never given through this system. */
 	const REFUSED_GROUPS = array('cgw-admin', 'cgw-board');
-	const GRANT_STATUSES = array('active', 'warned', 'paused', 'revoked', 'error');
-	const LOG_ACTIONS = array('request', 'approve', 'reject', 'grant', 'warn', 'pause', 'resume', 'revoke', 'drift', 'error', 'service');
+	/** invited: the person had no account and was sent an invitation that gives the access when they sign up. */
+	const GRANT_STATUSES = array('active', 'invited', 'warned', 'paused', 'revoked', 'error');
+	const LOG_ACTIONS = array('request', 'approve', 'reject', 'grant', 'invite', 'warn', 'pause', 'resume', 'revoke', 'drift', 'error', 'service');
 
 	/** @var DoliDB */
 	public $db;
+	/** @var array<string,OnboardingProvisioner|null> One per type, so lookups are shared across targets */
+	private $provisioners = array();
 
 	/**
 	 * @param DoliDB $db Database handler
@@ -437,11 +442,18 @@ class OnboardingAccess
 	 */
 	public function provisioner($type)
 	{
-		if ($type == 'fake') {
-			dol_include_once('/onboarding/class/provisioner/fake.class.php');
-			return new OnboardingProvisionerFake($this->db);
+		if (!array_key_exists($type, $this->provisioners)) {
+			$p = null;
+			if ($type == 'fake') {
+				dol_include_once('/onboarding/class/provisioner/fake.class.php');
+				$p = new OnboardingProvisionerFake($this->db);
+			} elseif ($type == 'authentik') {
+				dol_include_once('/onboarding/class/provisioner/authentik.class.php');
+				$p = new OnboardingProvisionerAuthentik($this->db);
+			}
+			$this->provisioners[$type] = $p;
 		}
-		return null;
+		return $this->provisioners[$type];
 	}
 
 	/**
@@ -489,7 +501,7 @@ class OnboardingAccess
 	 * @param int|string $serviceIdOrRef Service
 	 * @param User|string $actor Who
 	 * @param int $requestId The request this answers, if any
-	 * @return array{ok:bool,message:string,results:array<string,string>}
+	 * @return array{ok:bool,message:string,results:array<string,string>,links:array<string,string>}
 	 */
 	public function grant($memberId, $serviceIdOrRef, $actor, $requestId = 0)
 	{
@@ -524,7 +536,7 @@ class OnboardingAccess
 	private function apply($what, $memberId, $serviceIdOrRef, $actor, $requestId, $mode, $reason)
 	{
 		global $conf;
-		$out = array('ok' => false, 'message' => '', 'results' => array());
+		$out = array('ok' => false, 'message' => '', 'results' => array(), 'links' => array());
 		if (!self::enabled()) {
 			$out['message'] = 'Access requests are turned off.';
 			return $out;
@@ -555,14 +567,21 @@ class OnboardingAccess
 				continue;
 			}
 			$prov = $this->provisioner((string) $t['type']);
+			// The id stored when it was first given finds the person again if their email changed.
+			$mt = clone $m;
+			$mt->external_id = $row ? (string) $row->external_id : '';
 			if (!$prov || !$prov->configured()) {
 				$r = OnboardingProvisionResult::failed($prov ? 'The '.$t['type'].' connection is not set up.' : 'There is no '.$t['type'].' provisioner yet.', false);
 			} else {
-				$r = $what == 'grant' ? $prov->grant($m, $t) : $prov->revoke($m, $t, $mode);
+				$r = $what == 'grant' ? $prov->grant($mt, $t) : $prov->revoke($mt, $t, $mode);
 			}
 			if ($r->ok) {
 				$fields = array('external_id' => $r->external_id !== '' ? $r->external_id : ($row ? $row->external_id : null), 'attempts' => 0, 'last_error' => null, 'last_check' => $now, 'date_modif' => $now);
-				if ($what == 'grant') {
+				if ($what == 'grant' && $r->state === 'invited') {
+					// Given once they sign up with the invitation; granting again then finds them.
+					$fields += array('status' => 'invited', 'pause_reason' => null, 'warned_at' => null, 'paused_at' => null);
+					$action = 'invite';
+				} elseif ($what == 'grant') {
 					$fields += array('status' => 'active', 'pause_reason' => null, 'warned_at' => null, 'paused_at' => null);
 					$action = $row && $row->status == 'paused' ? 'resume' : 'grant';
 				} else {
@@ -589,9 +608,52 @@ class OnboardingAccess
 			$detail = $key.': '.($r->message !== '' ? $r->message : $action).($action == 'pause' ? ' ('.$reason.')' : '').($r->ok ? '' : ($r->retryable ? ' (will try again)' : ''));
 			$this->log($action, $ids, $actor, $detail);
 			$out['results'][$key] = $r->ok ? $action : 'error: '.$r->message;
+			if ($r->link !== '') {
+				// Only to whoever pressed Grant: the link lets its holder sign up.
+				$out['links'][$key] = $r->link;
+			}
 		}
 		$out['ok'] = $ok;
 		$out['message'] = ($ok ? ($what == 'grant' ? 'Given: ' : 'Taken away: ') : 'Not all done: ').$s->label;
+		return $out;
+	}
+
+	/**
+	 * Ask the outside systems whether a member has each target of a service now,
+	 * and note when it was checked. Changes nothing outside and logs nothing.
+	 *
+	 * @param int $memberId Member card
+	 * @param int|string $serviceIdOrRef Service
+	 * @return array{ok:bool,message:string,results:array<string,string>} target => present, absent or unknown
+	 */
+	public function check($memberId, $serviceIdOrRef)
+	{
+		$out = array('ok' => false, 'message' => '', 'results' => array());
+		if (!self::enabled()) {
+			$out['message'] = 'Access requests are turned off.';
+			return $out;
+		}
+		$s = $this->service($serviceIdOrRef);
+		$m = $this->member((int) $memberId);
+		if (!$s || !$m) {
+			$out['message'] = !$s ? 'No such service.' : 'No such member.';
+			return $out;
+		}
+		$now = $this->db->idate(OnboardingService::now());
+		foreach (self::targetsOf($s) as $t) {
+			$key = self::targetKey($t);
+			$row = $this->grantRow($m->rowid, $s->rowid, $key);
+			$prov = $this->provisioner((string) $t['type']);
+			$mt = clone $m;
+			$mt->external_id = $row ? (string) $row->external_id : '';
+			$state = $prov && $prov->configured() ? $prov->check($mt, $t) : 'unknown';
+			$out['results'][$key] = $state;
+			if ($row) {
+				OnboardingSql::update($this->db, 'onboarding_access_grant', array('last_check' => $now), "rowid = ".((int) $row->rowid));
+			}
+		}
+		$out['ok'] = true;
+		$out['message'] = $s->label;
 		return $out;
 	}
 }

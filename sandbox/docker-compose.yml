@@ -9,6 +9,7 @@
 #   http://localhost:8080                    Dolibarr (admin / admin)
 #   http://localhost:8090                    fake Givebutter: charge, fail, cancel
 #   http://localhost:8025                    every email the system sent
+#   http://localhost:8091/control            fake authentik (access requests)
 #
 # When running on another machine (for example Unraid), set SANDBOX_HOST to that
 # machine's address so links in emails and the pay button point at it.
@@ -72,6 +73,18 @@ services:
       - "8090:8090"
     volumes:
       - ./mock-givebutter.js:/app/mock-givebutter.js:ro
+
+  # A fake authentik API for access requests (setup page: authentik address
+  # http://authentik:9000, token sandbox-authentik-token).
+  authentik:
+    image: node:22.24.0-alpine
+    command: ["node", "/app/mock-authentik.js"]
+    environment:
+      TOKEN: sandbox-authentik-token
+    ports:
+      - "8091:9000"
+    volumes:
+      - ./mock-authentik.js:/app/mock-authentik.js:ro
 
   mail:
     image: axllent/mailpit:v1.34.1

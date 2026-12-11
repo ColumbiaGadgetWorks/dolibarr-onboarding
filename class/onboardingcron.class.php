@@ -112,6 +112,9 @@ class OnboardingCron
 			return 1;
 		}
 		$svc->alertClear('cron-security', 'Removing logins and old bank data works again.');
+		// Keys Dolibarr holds that are due to be rotated (only while access requests are on).
+		dol_include_once('/onboarding/class/keys.class.php');
+		$this->output .= '; '.OnboardingKeys::remind($this->db, $svc);
 		// Free classes: put back calendar events someone changed by hand.
 		dol_include_once('/onboarding/class/freeclass.class.php');
 		try {

@@ -247,12 +247,33 @@ try {
   assert.deepEqual(asks.filter((c) => c.person.user_id !== SEC_ID).map((c) => c.person.user_id), [], 'nobody off the list is asked on Discord');
   assert.ok((await subjects(vic)).some((s) => s.startsWith(`Your ballot: Discord annual ${n}`)), 'on Discord but not on the list: an email ballot');
 
+  step('Voter role ID: only voters with the role get a thread in the voting channel, the rest are emailed');
+  const ROLE = '644444444444444444';
+  await control({ reset: true, roles: { [SEC_ID]: [ROLE] } });
+  setConst('ONBOARDING_DISCORD_ONLY', '');
+  setConst('ONBOARDING_DISCORD_EMAIL_TOO', '0');
+  setConst('ONBOARDING_DISCORD_VOTE_ROLE', ROLE);
+  const qid = vote('create', '0.04', `Discord role ${n}`, 'test');
+  a = await lastAsk(SEC_ID, CHANNEL, new RegExp(`Discord role ${n}`));
+  assert.equal(a.require_role, undefined, 'the officers\' steps in the approvals channel need no role');
+  d = await decide(a.token, SEC_ID, 'notice');
+  assert.equal(d.ok, true, JSON.stringify(d));
+  vote('run', '0');
+  const roleAsks = (await calls('ask')).filter((c) => c.channel === VCHANNEL && /^Notice: Discord role/.test(c.card.title));
+  assert.ok(roleAsks.length >= 2 && roleAsks.every((c) => c.require_role === ROLE), `every voting-channel ask carries the role: ${JSON.stringify(roleAsks.map((c) => c.require_role))}`);
+  assert.equal(sql(`SELECT COUNT(*) FROM llx_onboarding_discord WHERE kind = 'vote' AND fk_object = ${qid} AND email = '${sec}'`), '1', 'the Secretary, with the role, has a thread');
+  assert.equal(sql(`SELECT COUNT(*) FROM llx_onboarding_discord WHERE kind = 'vote' AND fk_object = ${qid} AND email = '${vic}'`), '0', 'no thread without the role');
+  assert.ok((await subjects(vic)).some((s) => s.startsWith(`Notice: Discord role ${n}`)), 'without the role: the notice by email');
+  assert.ok(!(await subjects(sec)).some((s) => s.startsWith(`Notice: Discord role ${n}`)), 'with the role and "Also email" 0: Discord only');
+
   console.log('\nall Discord vote checks passed');
 } finally {
   sql("DELETE FROM llx_onboarding_vote_mail WHERE fk_vote IN (SELECT rowid FROM llx_onboarding_vote WHERE label LIKE 'Discord %')");
   setConst('ONBOARDING_VOTE_TYPES', '');
   setConst('ONBOARDING_DISCORD_ONLY', '');
   setConst('ONBOARDING_DISCORD_VOTE_CHANNEL', '');
+  setConst('ONBOARDING_DISCORD_VOTE_ROLE', '');
+  setConst('ONBOARDING_DISCORD_EMAIL_TOO', '');
   setConst('ONBOARDING_DISCORD_CHANNEL', '');
   setConst('ONBOARDING_WEBSITE_URL', websiteWas);
 }

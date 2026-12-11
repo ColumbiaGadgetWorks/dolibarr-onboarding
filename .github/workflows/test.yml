@@ -69,7 +69,7 @@ jobs:
       - name: Start the sandbox
         # Once in a while the database is not ready in time on a busy runner: start again once.
         run: |
-          up() { docker compose up -d db dolibarr givebutter mail; }
+          up() { docker compose up -d db dolibarr givebutter mail authentik; }
           up || { echo "::warning::The sandbox did not start; starting it again"; docker compose logs --no-color --tail 80 db; docker compose down -v; up; }
       - name: Wait for Dolibarr to install and the module to be enabled
         run: |
@@ -86,7 +86,7 @@ jobs:
         if: always()
         run: |
           docker compose logs --no-color --tail 60 db
-          docker compose logs --no-color --tail 300 dolibarr givebutter
+          docker compose logs --no-color --tail 300 dolibarr givebutter authentik
           docker compose exec -T dolibarr sh -c 'tail -n 200 /var/www/documents/dolibarr.log 2>/dev/null; cat /var/www/documents/initdb.log 2>/dev/null | tail -n 60' || true
 
   # The sandbox exactly as a person would start it, website included.
