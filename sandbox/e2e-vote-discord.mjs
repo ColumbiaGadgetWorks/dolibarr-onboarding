@@ -266,6 +266,26 @@ try {
   assert.ok((await subjects(vic)).some((s) => s.startsWith(`Notice: Discord role ${n}`)), 'without the role: the notice by email');
   assert.ok(!(await subjects(sec)).some((s) => s.startsWith(`Notice: Discord role ${n}`)), 'with the role and "Also email" 0: Discord only');
 
+  step('"Only these people, for now" and a practice vote: only the board members it lists hear of it');
+  await control({ reset: true });
+  setConst('ONBOARDING_DISCORD_VOTE_ROLE', '');
+  setConst('ONBOARDING_DISCORD_EMAIL_TOO', '0');
+  setConst('ONBOARDING_DISCORD_ONLY', pres);
+  const oid = vote('create', '0.04', `Discord only ${n}`, 'test');
+  a = await lastAsk(PRES_ID, CHANNEL, new RegExp(`Discord only ${n}`));
+  assert.ok(a, 'the President, on the list, gets the steps in the approvals channel');
+  assert.equal((await calls('ask')).filter((c) => c.person.user_id !== PRES_ID).length, 0, 'nobody else is asked on Discord');
+  d = await decide(a.token, PRES_ID, 'notice');
+  assert.equal(d.ok, true, JSON.stringify(d));
+  vote('run', '0');
+  assert.ok(await lastAsk(PRES_ID, VCHANNEL, new RegExp(`^Notice: Discord only ${n}`)), 'the President gets the notice in a thread');
+  assert.equal((await calls('ask')).filter((c) => c.person.user_id !== PRES_ID).length, 0, 'still nobody else on Discord');
+  assert.equal(sql(`SELECT COUNT(*) FROM llx_onboarding_vote_mail WHERE fk_vote = ${oid} AND email <> '${pres}'`), '0', 'the notice goes to nobody else');
+  for (const who of [sec, vic, dir]) {
+    assert.ok(!(await subjects(who)).some((s) => s.includes(`Discord only ${n}`)), `no email to ${who}`);
+  }
+  assert.equal((await calls('post')).length, 0, 'nothing posted in the channel');
+
   console.log('\nall Discord vote checks passed');
 } finally {
   sql("DELETE FROM llx_onboarding_vote_mail WHERE fk_vote IN (SELECT rowid FROM llx_onboarding_vote WHERE label LIKE 'Discord %')");

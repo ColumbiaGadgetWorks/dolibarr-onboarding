@@ -253,8 +253,12 @@ class OnboardingVote
 	public function voters($on, $v = null)
 	{
 		if ($v && !empty($v->test)) {
-			// A practice vote goes to the board only.
-			return array_values($this->roles->roleMembers(OnboardingPurchase::BOARD_ROLES));
+			// A practice vote goes to the board only, and while "Only these people,
+			// for now" is set, only to the board members it lists: nobody else hears of it.
+			dol_include_once('/onboarding/class/discord.class.php');
+			return array_values(array_filter($this->roles->roleMembers(OnboardingPurchase::BOARD_ROLES), function ($m) {
+				return OnboardingDiscord::allowed($m->email);
+			}));
 		}
 		$types = self::fullTypes();
 		if (!$types) {
@@ -291,6 +295,27 @@ class OnboardingVote
 				if (isset($out[$r])) {
 					$out[$r][] = $m;
 				}
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The officers who hear about this vote: for a practice vote while "Only these
+	 * people, for now" is set, only those it lists.
+	 *
+	 * @param object $v Vote
+	 * @return array<string,object[]> As officers()
+	 */
+	private function officersFor($v)
+	{
+		$out = $this->officers();
+		if (!empty($v->test)) {
+			dol_include_once('/onboarding/class/discord.class.php');
+			foreach ($out as $r => $people) {
+				$out[$r] = array_values(array_filter($people, function ($m) {
+					return OnboardingDiscord::allowed($m->email);
+				}));
 			}
 		}
 		return $out;
@@ -1000,7 +1025,7 @@ class OnboardingVote
 	 */
 	public function askTiebreaks($v)
 	{
-		$officers = $this->officers();
+		$officers = $this->officersFor($v);
 		foreach ($this->results($v)['questions'] as $row) {
 			if (!$row['tied']) {
 				continue;
@@ -1469,7 +1494,7 @@ class OnboardingVote
 		);
 		$n = 0;
 		$seen = array();
-		foreach ($this->officers() as $people) {
+		foreach ($this->officersFor($v) as $people) {
 			foreach ($people as $m) {
 				$email = OnboardingService::cleanEmail($m->email);
 				if ($email === '' || isset($seen[$email])) {
