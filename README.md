@@ -611,7 +611,9 @@ only while its holder still has the `secretary` or `president` tag.
   the member number (from `member_code`, else the member id) and emails the link again, at most every
   10 minutes, with the same answer whether or not the email can vote.
 - **Practice vote**: Members, Onboarding, Member votes, **Start a practice vote**. The board members
-  are the voters, the date rules are skipped, and nothing goes to GitHub.
+  are the voters, the date rules are skipped, and nothing goes to GitHub. While **Only these people,
+  for now** is set, only the board members it lists are voters and officers of a practice vote:
+  nobody else is emailed or asked on Discord, so it can be tried out quietly.
 - **GitHub**: set a fine-grained token on the setup page (Member votes), for the governance repository,
   with Contents, Issues and Pull requests set to Read and write. Dolibarr warns a month before it expires.
 
@@ -1319,6 +1321,11 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 (rotate by a year later); the date can be changed there, and an empty date means no reminder.
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
+
+### Updating to 0.40.1
+
+Update the module from the setup page. Nothing to set: a practice vote now goes only to the
+board members in **Only these people, for now** while that is set.
 
 ### Updating to 0.40
 
